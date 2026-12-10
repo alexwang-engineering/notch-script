@@ -219,7 +219,7 @@ final class Prompter: ObservableObject {
     var visibleLines: CGFloat { [2, 3, 4][min(max(sizePreset, 0), 2)] }
     var lineHeight: CGFloat { ceil(fontSize * 1.42) }
     var textWidth: CGFloat { bodyWidth - 48 }
-    var bodyHeight: CGFloat { visibleLines * lineHeight + 10 + 30 }
+    var bodyHeight: CGFloat { visibleLines * lineHeight + 10 + 28 }
     var nsFont: NSFont {
         return mono ? NSFont.monospacedSystemFont(ofSize: fontSize, weight: .medium) : NSFont.systemFont(ofSize: fontSize, weight: .medium)
     }

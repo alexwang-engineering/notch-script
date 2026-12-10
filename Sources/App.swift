@@ -450,7 +450,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.contentView = NSHostingView(rootView: root)
         panel.ignoresMouseEvents = true
         bodyRectOnScreen = NSRect(x: screen.frame.midX - metrics.bodyW / 2, y: screen.frame.maxY - metrics.totalH,
-                                  width: metrics.bodyW, height: metrics.bodyH)
+                                  width: metrics.bodyW, height: metrics.totalH)
         panel.setFrame(frame, display: true)
     }
 

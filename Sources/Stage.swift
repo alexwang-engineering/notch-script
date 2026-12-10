@@ -6,7 +6,7 @@ struct StageMetrics: Equatable {
     var bodyW: CGFloat
     var bodyH: CGFloat
     static let margin: CGFloat = 30
-    static let ear: CGFloat = 0
+    static let ear: CGFloat = 10
     var totalH: CGFloat { notchH + bodyH }
     var panelSize: CGSize { CGSize(width: bodyW + 2 * (Self.margin + Self.ear), height: totalH + Self.margin) }
 }
@@ -17,56 +17,45 @@ private func lerp(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b 
 
 /// Shared geometry for a given reveal progress.
 private struct Reveal {
-    var w: CGFloat, h: CGFloat          // body width and height (the body hangs below the menu bar)
+    var w: CGFloat, h: CGFloat          // width and total height of the black shape, measured from the top of the screen
     var e: CGFloat
     init(p: CGFloat, m: StageMetrics) {
         let t = (p - 0.2) / 0.8
         e = t <= 0 ? 0 : 1 - pow(1 - t, 3)                           // ease-out; the spring may carry it slightly past 1
         w = lerp(m.notchW, m.bodyW, e)
-        h = max(m.bodyH * e, 0)
+        h = lerp(m.notchH, m.totalH, e)
     }
 }
 
-/// The black shape. p = 0 is exactly the hardware notch; p = 1 is the open prompter.
-/// The notch keeps its own width through the menu bar (so the menu bar stays usable) and the body
-/// pours out underneath it, joined to the notch by two small concave fillets like a hanging drop.
+/// The black shape: one smooth silhouette. p = 0 is exactly the hardware notch; p = 1 is the open prompter.
+/// It stays flush with the top of the screen, flares out gently where it meets the edge (as the notch itself does),
+/// and has soft, continuous lower corners. No steps, no shoulders.
 struct NotchLiquid: Shape {
     var p: CGFloat
     var m: StageMetrics
-    var outlineOnly = false             // just the body's edge, for the glow
+    var outlineOnly = false             // open path (sides and bottom) for the glow
 
     func path(in rect: CGRect) -> Path {
         let cx = rect.midX
         let g = Reveal(p: p, m: m)
-        let nh = m.notchH, nl = cx - m.notchW / 2, nr = cx + m.notchW / 2
-        let l = cx - g.w / 2, r = cx + g.w / 2, bottom = nh + g.h
-        let side = max((g.w - m.notchW) / 2, 0)
-        let fillet = min(11, side * 0.45, max(nh, 0.001))            // concave join between notch and body
-        let top = min(20, max(side - fillet, 0), g.h / 2)            // convex upper corners of the body
-        let br = min(26, g.h / 2, g.w / 2)                           // lower corners
+        let l = cx - g.w / 2, r = cx + g.w / 2, h = g.h
+        let flare = min(lerp(0, 10, clamp01(g.e * 2)), h / 3)        // concave curve into the screen edge
+        let radius = min(lerp(10, 30, clamp01(g.e)), h / 2.6, g.w / 2.6)
+        let d = radius * 1.28                                        // where the corner curve starts: longer than a circle's, so it eases in
+        let k: CGFloat = 0.72
 
         var path = Path()
-        if m.notchW > 0 && !outlineOnly {
-            path.move(to: CGPoint(x: nl, y: 0))
-            path.addLine(to: CGPoint(x: nl, y: nh - fillet))
-        } else {
-            path.move(to: CGPoint(x: nl, y: nh - fillet))
-        }
-        path.addQuadCurve(to: CGPoint(x: nl - fillet, y: nh), control: CGPoint(x: nl, y: nh))
-        path.addLine(to: CGPoint(x: l + top, y: nh))
-        path.addQuadCurve(to: CGPoint(x: l, y: nh + top), control: CGPoint(x: l, y: nh))
-        path.addLine(to: CGPoint(x: l, y: bottom - br))
-        path.addQuadCurve(to: CGPoint(x: l + br, y: bottom), control: CGPoint(x: l, y: bottom))
-        path.addLine(to: CGPoint(x: r - br, y: bottom))
-        path.addQuadCurve(to: CGPoint(x: r, y: bottom - br), control: CGPoint(x: r, y: bottom))
-        path.addLine(to: CGPoint(x: r, y: nh + top))
-        path.addQuadCurve(to: CGPoint(x: r - top, y: nh), control: CGPoint(x: r, y: nh))
-        path.addLine(to: CGPoint(x: nr + fillet, y: nh))
-        path.addQuadCurve(to: CGPoint(x: nr, y: nh - fillet), control: CGPoint(x: nr, y: nh))
-        if m.notchW > 0 && !outlineOnly {
-            path.addLine(to: CGPoint(x: nr, y: 0))
-            path.closeSubpath()
-        }
+        path.move(to: CGPoint(x: l - flare, y: 0))
+        path.addQuadCurve(to: CGPoint(x: l, y: flare), control: CGPoint(x: l, y: 0))
+        path.addLine(to: CGPoint(x: l, y: h - d))
+        path.addCurve(to: CGPoint(x: l + d, y: h),
+                      control1: CGPoint(x: l, y: h - d + d * k), control2: CGPoint(x: l + d - d * k, y: h))
+        path.addLine(to: CGPoint(x: r - d, y: h))
+        path.addCurve(to: CGPoint(x: r, y: h - d),
+                      control1: CGPoint(x: r - d + d * k, y: h), control2: CGPoint(x: r, y: h - d + d * k))
+        path.addLine(to: CGPoint(x: r, y: flare))
+        path.addQuadCurve(to: CGPoint(x: r + flare, y: 0), control: CGPoint(x: r, y: 0))
+        if !outlineOnly { path.closeSubpath() }
         return path
     }
 }
@@ -80,7 +69,7 @@ struct NotchDrop: Shape {
         var path = Path()
         let cx = rect.midX
         let g = Reveal(p: p, m: m)
-        let bottom = m.notchH + g.h
+        let bottom = g.h
         let d = clamp01(p / 0.48)
         guard d > 0 else { return path }
         let fall = d * d                                             // accelerating, like something falling
@@ -116,13 +105,13 @@ struct NotchStage: View, Animatable {
     var body: some View {
         let m = metrics
         let content = smooth((p - 0.62) / 0.38)
-        let areaH = m.bodyH - 8 - 22
+        let areaH = m.bodyH - 4 - 24
         ZStack(alignment: .top) {
             if model.border { glow(open: smooth((p - 0.8) / 0.2)) }
             NotchLiquid(p: p, m: m).fill(Color.black)
             NotchDrop(p: p, m: m).fill(Color.black)
             VStack(spacing: 0) {
-                Color.clear.frame(height: m.notchH + 8)
+                Color.clear.frame(height: m.notchH + 4)
                 ZStack {
                     if model.lines.isEmpty {
                         Text("No script yet. Add one in the NotchScript window.")
@@ -132,13 +121,13 @@ struct NotchStage: View, Animatable {
                             .frame(width: model.textWidth)
                     } else {
                         textArea(height: areaH)
-                            .mask(LinearGradient(stops: [.init(color: .clear, location: 0.02), .init(color: .black, location: 0.24),
-                                                         .init(color: .black, location: 0.66), .init(color: .clear, location: 0.9)],
+                            .mask(LinearGradient(stops: [.init(color: .clear, location: 0.0), .init(color: .black, location: 0.14),
+                                                         .init(color: .black, location: 0.80), .init(color: .clear, location: 0.98)],
                                                  startPoint: .top, endPoint: .bottom))
                     }
                 }
                 .frame(width: m.bodyW, height: areaH)
-                footer.frame(width: m.bodyW - 34, height: 18, alignment: .center)
+                footer.frame(width: m.bodyW - 48, height: 18, alignment: .center)
             }
             .frame(width: m.bodyW)
             .opacity(Double(content))
@@ -162,6 +151,10 @@ struct NotchStage: View, Animatable {
             line.stroke(gradient, style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
                 .opacity(Double(0.45 + 0.55 * lvl))
         }
+        // the glow belongs to the sides and the bottom; it fades out before it reaches the top of the screen
+        .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .clear, location: 0.10),
+                                     .init(color: .black, location: 0.42), .init(color: .black, location: 1)],
+                             startPoint: .top, endPoint: .bottom))
         .opacity(Double(open))
     }
 
@@ -169,6 +162,8 @@ struct NotchStage: View, Animatable {
         let lh = model.lineHeight
         let centre = model.scrollY / lh
         let half = Int(H / lh / 2) + 2
+        // with an even number of lines the reading line is the upper one, so whole lines show instead of two halves
+        let shift: CGFloat = Int(model.visibleLines) % 2 == 0 ? -lh / 2 : 0
         let first = max(0, Int(centre) - half)
         let last = min(model.lines.count - 1, Int(centre) + half)
         let indices = first <= last ? Array(first...last) : []
@@ -179,7 +174,7 @@ struct NotchStage: View, Animatable {
                     .fixedSize()
                     .frame(width: model.textWidth, height: lh)
                     .opacity(lineOpacity(i))
-                    .offset(y: H / 2 - lh / 2 + CGFloat(i) * lh - model.scrollY)
+                    .offset(y: H / 2 - lh / 2 + shift + CGFloat(i) * lh - model.scrollY)
             }
         }
         .frame(width: model.textWidth, height: H, alignment: .top)

@@ -31,39 +31,33 @@ for y in range(S):
     c = (int(34 + (8 - 34) * t), int(40 + (9 - 40) * t), int(78 + (18 - 78) * t))
     for x in range(S): bp[x, y] = c
 
-# prompter silhouette: notch + body
+# prompter silhouette: one smooth shape hanging from the top edge of the tile
 cx = S // 2
-notch = (cx - 250, m, cx + 250, m + 190)
-body = (cx - 640, m + 190, cx + 640, m + 190 + 720)
+body = (cx - 600, m - 300, cx + 600, m + 860)
 sil = Image.new("L", (S, S), 0)
-d = ImageDraw.Draw(sil)
-d.rectangle(notch, fill=255)
-rr(d, body, 150, fill=255)
-# concave fillets where the notch meets the body
-f = 60
-for sx, x0 in ((-1, notch[0]), (1, notch[2])):
-    box = (x0 - f, body[1] - f, x0, body[1]) if sx < 0 else (x0, body[1] - f, x0 + f, body[1])
-    d.rectangle(box, fill=255)
-    cxy = (x0 - f, body[1] - f) if sx < 0 else (x0 + f, body[1] - f)
-    d.ellipse((cxy[0] - f, cxy[1] - f, cxy[0] + f, cxy[1] + f), fill=0)
-d.rectangle(notch, fill=255)
+rr(ImageDraw.Draw(sil), body, 190, fill=255)
 
-# glow: outline of the body only
+# glow along the sides and the bottom
 edge = Image.new("L", (S, S), 0)
-rr(ImageDraw.Draw(edge), body, 150, outline=255, width=14)
-ImageDraw.Draw(edge).rectangle((notch[0] + 4, body[1] - 20, notch[2] - 4, body[1] + 20), fill=0)
+rr(ImageDraw.Draw(edge), body, 190, outline=255, width=14)
+fade = Image.new("L", (S, S), 0)
+fp = fade.load()
+for y in range(S):
+    v = int(255 * min(max((y - (m + 60)) / 320, 0), 1))
+    for x in range(S): fp[x, y] = v
+from PIL import ImageChops
+edge = ImageChops.multiply(edge, fade)
 colors = gradient_h(S, S, [(0, (124, 245, 208)), (0.5, (107, 168, 255)), (1, (192, 132, 252))])
 img = bg.copy()
 soft = edge.filter(ImageFilter.GaussianBlur(46)).point(lambda v: min(255, int(v * 2.6)))
 img.paste(colors, (0, 0), soft)
 img.paste((0, 0, 0), (0, 0), sil)
 img.paste(colors, (0, 0), edge.filter(ImageFilter.GaussianBlur(1.5)))
-img.paste((0, 0, 0), (0, 0), Image.eval(sil, lambda v: 0).copy())
 
 # script lines
 d = ImageDraw.Draw(img)
 lines = [(0.62, (255, 255, 255), 0.30), (0.80, (255, 255, 255), 1.0), (0.54, (255, 255, 255), 0.42)]
-y = body[1] + 150
+y = m + 300
 for i, (frac, col, alpha) in enumerate(lines):
     w = int((body[2] - body[0] - 260) * frac)
     c = tuple(int(v * alpha) for v in col)
