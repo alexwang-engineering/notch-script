@@ -426,6 +426,11 @@ struct TopBar: View {
 
     private var pillDot: Color {
         if model.paused { return Color.white.opacity(0.35) }
+        if model.targetMinutes > 0 {
+            let left = model.targetSeconds - model.elapsedSeconds
+            if left < 0 { return Color(red: 1.0, green: 0.30, blue: 0.30) }
+            if left <= 30 { return Color(red: 1.0, green: 0.62, blue: 0.22) }
+        }
         switch model.voiceState {
         case .following: return Color(red: 0.30, green: 0.85, blue: 0.45)
         case .denied: return Color.red
@@ -436,6 +441,12 @@ struct TopBar: View {
     private var pillText: String {
         if case .denied = model.voiceState { return "Mic off" }
         if model.paused { return "Paused" }
+        if model.captions { return "Captions" }
+        if model.targetMinutes > 0 {
+            // counting down to the target, then counting up past it
+            let left = model.targetSeconds - model.elapsedSeconds
+            return left >= 0 ? "\(clock(left)) left" : "+\(clock(-left)) over"
+        }
         let total = model.estimatedSeconds
         return total > 0 ? "\(clock(model.elapsedSeconds)) / \(clock(total))" : clock(model.elapsedSeconds)
     }
@@ -551,7 +562,9 @@ struct NotchStage: View, Animatable {
             VStack(spacing: 0) {
                 Color.clear.frame(height: m.notchH + 4)
                 ZStack {
-                    if model.lines.isEmpty {
+                    if model.captions {
+                        captionArea(height: areaH)
+                    } else if model.lines.isEmpty {
                         Text("No script yet. Add one in the NotchScript window.")
                             .font(.system(size: 13, weight: .medium))
                             .foregroundColor(.white.opacity(0.5))
@@ -577,8 +590,9 @@ struct NotchStage: View, Animatable {
         let lh = model.lineHeight
         // The first three lines fill the prompter at the start and the last three at the end:
         // the text only starts to move once the reading line has reached the middle row.
-        let upper = max(lh, model.maxScroll - lh)
-        let shownY = model.lines.count >= 3 ? min(max(model.scrollY, lh), upper) : model.maxScroll / 2
+        let k = CGFloat(Int((model.visibleLines - 1) / 2))          // lines shown above the reading line
+        let upper = max(k * lh, model.maxScroll - k * lh)
+        let shownY = model.lines.count >= Int(model.visibleLines) ? min(max(model.scrollY, k * lh), upper) : model.maxScroll / 2
         let centre = shownY / lh
         let half = Int(H / lh / 2) + 2
         let first = max(0, Int(centre) - half)
@@ -589,12 +603,35 @@ struct NotchStage: View, Animatable {
                 lineText(i)
                     .lineLimit(1)
                     .fixedSize()
-                    .frame(width: model.textWidth, height: lh, alignment: .leading)
+                    .frame(width: model.textWidth, height: lh, alignment: model.rtl ? .trailing : .leading)
                     .offset(y: H / 2 - lh / 2 + CGFloat(i) * lh - shownY)
             }
         }
+        .environment(\.layoutDirection, model.rtl ? .rightToLeft : .leftToRight)
         .frame(width: model.textWidth, height: H, alignment: .topLeading)
         .clipped()
+    }
+
+    /// Live captions of what the Mac is playing, newest words at the bottom.
+    private func captionArea(height H: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Spacer(minLength: 0)
+            if let note = model.captionNote {
+                Text(note).font(.system(size: 13, weight: .medium)).foregroundColor(.white.opacity(0.6))
+            } else if model.captionText.isEmpty {
+                Label("Listening to your Mac…", systemImage: "captions.bubble")
+                    .font(.system(size: 13, weight: .medium)).foregroundColor(.white.opacity(0.55))
+            } else {
+                Text(model.captionText)
+                    .font(.system(size: max(model.fontSize * 0.72, 14), weight: .semibold))
+                    .foregroundColor(Color(nsColor: Prompter.textColors[min(max(model.textColor, 0), 5)].1))
+                    .lineLimit(Int(model.visibleLines))
+                    .truncationMode(.head)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(width: model.textWidth, height: H, alignment: .bottomLeading)
+        .padding(.bottom, 6)
     }
 
     private func lineText(_ i: Int) -> Text {
@@ -603,10 +640,12 @@ struct NotchStage: View, Animatable {
         switch model.fontStyle {
         case 2: font = .system(size: model.fontSize, weight: .medium, design: .monospaced)
         case 1: font = .system(size: model.fontSize, weight: .semibold)
+        case 3: font = .system(size: model.fontSize, weight: .bold, design: .serif).italic()
+        case 4: font = .system(size: model.fontSize, weight: .bold, design: .rounded)
         default: font = .system(size: model.fontSize, weight: .bold, design: .serif)
         }
-        let plain = Color(white: 0.93)
-        let dim = Color.white.opacity(0.34)
+        let plain = Color(nsColor: Prompter.textColors[min(max(model.textColor, 0), 5)].1)
+        let dim = plain.opacity(0.36)
         var out = Text("")
         for tk in line.tokens {
             let tok = model.tokens[tk]
@@ -614,7 +653,20 @@ struct NotchStage: View, Animatable {
             if model.wordTracking {
                 color = tk < model.currentToken ? dim : (tk == model.currentToken ? Self.accent : plain)
             }
-            out = out + Text(tok.text + (tok.spaceAfter && tk + 1 < line.tokens.upperBound ? " " : "")).foregroundColor(color)
+            var word = tok.text
+            if model.hidden(tk) && tk != model.currentToken {
+                // keep the first letter and the punctuation; the rest becomes quiet dots of the same length
+                var masked = ""
+                var shownFirst = false
+                for ch in word {
+                    if ch.isLetter || ch.isNumber {
+                        if !shownFirst { masked.append(ch); shownFirst = true } else { masked.append("·") }
+                    } else { masked.append(ch) }
+                }
+                word = masked
+                color = color.opacity(0.75)
+            }
+            out = out + Text(word + (tok.spaceAfter && tk + 1 < line.tokens.upperBound ? " " : "")).foregroundColor(color)
         }
         return out.font(font)
     }

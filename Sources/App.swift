@@ -91,37 +91,54 @@ extension View {
 final class WindowState: ObservableObject {
     @Published var showInspector = true
     @Published var query = ""
+    // Polish sheet
+    @Published var showPolish = false
+    @Published var tone = 1
+    @Published var polishing = false
+    @Published var polishProgress = 0.0
+    @Published var polished: String?
+    @Published var polishError: String?
 }
 
-/// The main window, laid out the way Mac apps are: a source-list sidebar of scripts on the leading side,
-/// the script itself in the middle, and an inspector for the prompter on the trailing side. The window
-/// title and subtitle name the script; actions live in the toolbar.
+/// The main window, laid out the way Mac apps are: a source-list sidebar of scripts and folders on the
+/// leading side, the script itself in the middle, and an inspector for the prompter on the trailing side.
+/// The window title and subtitle name the script; actions live in the toolbar.
 struct MainView: View {
     @ObservedObject var model: Prompter
     @ObservedObject var library: ScriptLibrary
     @ObservedObject var ui: WindowState
     var toggle: () -> Void
+    var dictate: () -> Void
 
     var body: some View {
         NavigationSplitView {
             sidebar
-                .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 320)
+                .navigationSplitViewColumnWidth(min: 210, ideal: 240, max: 330)
         } detail: {
             editor
                 .inspector(isPresented: $ui.showInspector) {
                     inspector
-                        .inspectorColumnWidth(min: 270, ideal: 300, max: 360)
+                        .inspectorColumnWidth(min: 280, ideal: 310, max: 380)
                 }
         }
         .navigationTitle(ScriptLibrary.title(of: model.script))
         .navigationSubtitle(summary)
         .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button(action: dictate) { Label("Dictate", systemImage: "mic") }
+                    .help("Dictate into the script (⇧⌘D)")
+                Button { ui.polished = nil; ui.polishError = nil; ui.showPolish = true } label: {
+                    Label("Polish", systemImage: "wand.and.sparkles")
+                }
+                .help("Rewrite the script with Apple Intelligence (⇧⌘P)")
+                .disabled(model.tokens.isEmpty)
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button(action: toggle) {
                     Label(model.shown ? "Hide Prompter" : "Start Prompter",
                           systemImage: model.shown ? "stop.fill" : "play.fill")
                 }
-                .help(model.shown ? "Hide the prompter (⌃⌥Space)" : "Show the prompter at the notch (⌃⌥Space)")
+                .help(model.shown ? "Hide the prompter" : "Show the prompter at the notch")
                 .glassButton(prominent: true)
                 .disabled(model.tokens.isEmpty && !model.shown)
             }
@@ -132,40 +149,49 @@ struct MainView: View {
                 .help(ui.showInspector ? "Hide the inspector" : "Show the inspector")
             }
         }
-        .frame(minWidth: 820, minHeight: 520)
+        .frame(minWidth: 860, minHeight: 540)
+        .sheet(isPresented: $ui.showPolish) { PolishSheet(model: model, library: library, ui: ui) }
         .alert("Delete “\(library.pendingDelete?.title ?? "")”?", isPresented: Binding(get: { library.pendingDelete != nil }, set: { if !$0 { library.pendingDelete = nil } })) {
             Button("Move to Trash", role: .destructive) { if let d = library.pendingDelete { library.delete(d.id) }; library.pendingDelete = nil }
             Button("Cancel", role: .cancel) { library.pendingDelete = nil }
         } message: {
             Text("You can get it back from the Trash.")
         }
+        .alert("Rename Folder", isPresented: Binding(get: { library.renaming != nil }, set: { if !$0 { library.renaming = nil } })) {
+            TextField("Name", text: $library.renameText)
+            Button("Rename") { library.commitRename() }
+            Button("Cancel", role: .cancel) { library.renaming = nil }
+        }
     }
 
     // MARK: sidebar
 
-    private var shownDocs: [ScriptDoc] {
+    private func docs(in folder: String) -> [ScriptDoc] {
         let q = ui.query.trimmingCharacters(in: .whitespaces)
-        return q.isEmpty ? library.docs : library.docs.filter { $0.title.localizedCaseInsensitiveContains(q) }
+        return library.docs.filter { $0.folder == folder && (q.isEmpty || $0.title.localizedCaseInsensitiveContains(q)) }
     }
 
     private var sidebar: some View {
         List(selection: Binding(get: { library.selected }, set: { if let id = $0 { library.select(id) } })) {
             Section("Scripts") {
-                ForEach(shownDocs) { doc in
-                    HStack(spacing: 9) {
-                        SidebarTile(symbol: "text.alignleft", color: SidebarTile.color(for: doc.id))
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(doc.title).lineLimit(1)
-                            Text("\(doc.words) word\(doc.words == 1 ? "" : "s") · \(doc.modified.formatted(.relative(presentation: .named)))")
-                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        }
+                ForEach(docs(in: "")) { row($0) }
+            }
+            ForEach(library.folders, id: \.self) { folder in
+                Section {
+                    ForEach(docs(in: folder)) { row($0) }
+                    if docs(in: folder).isEmpty && ui.query.isEmpty {
+                        Text("Empty folder").font(.caption).foregroundStyle(.tertiary)
                     }
-                    .padding(.vertical, 3)
-                    .tag(doc.id)
+                } header: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "folder")
+                        Text(folder)
+                    }
                     .contextMenu {
-                        Button("Duplicate") { library.duplicate(doc.id) }
+                        Button("New Script Here") { library.newScript(in: folder) }
+                        Button("Rename…") { library.renaming = folder; library.renameText = folder }
                         Divider()
-                        Button("Move to Trash", role: .destructive) { library.pendingDelete = doc }
+                        Button("Remove Folder (keep scripts)") { library.removeFolder(folder) }
                     }
                 }
             }
@@ -174,14 +200,47 @@ struct MainView: View {
         .scrollContentBackground(.hidden)
         .background(BehindWindowBlur(material: .sidebar).ignoresSafeArea())
         .searchable(text: $ui.query, placement: .sidebar, prompt: "Search")
+        .dropDestination(for: URL.self) { urls, _ in library.importFiles(urls) > 0 }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            HStack {
-                Button { library.newScript() } label: { Label("New Script", systemImage: "plus") }
+            HStack(spacing: 8) {
+                Button { library.newScript(in: library.selectedFolder) } label: { Label("New Script", systemImage: "plus") }
                     .glassButton()
                     .help("New script (⌘N)")
                 Spacer()
+                Menu {
+                    Button("New Folder") { library.newFolder() }
+                    Button("Import Files…") { library.importWithPanel() }
+                } label: { Image(systemName: "ellipsis") }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("New folder or import")
             }
             .padding(.horizontal, 12).padding(.vertical, 8)
+        }
+    }
+
+    private func row(_ doc: ScriptDoc) -> some View {
+        HStack(spacing: 9) {
+            SidebarTile(symbol: "text.alignleft", color: SidebarTile.color(for: doc.id))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(doc.title).lineLimit(1)
+                Text("\(doc.words) word\(doc.words == 1 ? "" : "s") · \(doc.modified.formatted(.relative(presentation: .named)))")
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+        }
+        .padding(.vertical, 3)
+        .tag(doc.id)
+        .contextMenu {
+            Button("Duplicate") { library.duplicate(doc.id) }
+            Menu("Move To") {
+                Button("Scripts") { library.move(doc.id, to: "") }.disabled(doc.folder.isEmpty)
+                ForEach(library.folders, id: \.self) { f in
+                    Button(f) { library.move(doc.id, to: f) }.disabled(doc.folder == f)
+                }
+            }
+            Divider()
+            Button("Move to Trash", role: .destructive) { library.pendingDelete = doc }
         }
     }
 
@@ -193,9 +252,10 @@ struct MainView: View {
                 ContentUnavailableView {
                     Label("No Scripts", systemImage: "text.alignleft")
                 } description: {
-                    Text("Write what you want to say, then show it at the notch.")
+                    Text("Write what you want to say, or drop a text or Word file here.")
                 } actions: {
                     Button("New Script") { library.newScript() }
+                    Button("Import Files…") { library.importWithPanel() }
                 }
             } else {
                 ZStack(alignment: .topLeading) {
@@ -204,8 +264,9 @@ struct MainView: View {
                         .lineSpacing(4)
                         .scrollContentBackground(.hidden)
                         .padding(.horizontal, 16).padding(.top, 8)
+                        .environment(\.layoutDirection, model.rtl ? .rightToLeft : .leftToRight)
                     if model.script.isEmpty {
-                        Text("Type or paste your script. It stays on this Mac.")
+                        Text("Type, paste or dictate your script. Leave a blank line between sections.")
                             .font(.body).foregroundStyle(.tertiary)
                             .padding(.horizontal, 21).padding(.top, 8)
                             .allowsHitTesting(false)
@@ -221,7 +282,8 @@ struct MainView: View {
         guard n > 0 else { return "Empty" }
         let minutes = Double(n) / 150                       // a common presentation pace
         let time = minutes < 1 ? "under a minute" : "about \(Int(minutes.rounded())) min"
-        return "\(n) word\(n == 1 ? "" : "s") · \(time) aloud"
+        let sections = model.sectionStarts.count
+        return "\(n) word\(n == 1 ? "" : "s") · \(time) aloud" + (sections > 1 ? " · \(sections) sections" : "")
     }
 
     // MARK: inspector
@@ -244,7 +306,8 @@ struct MainView: View {
             }
             Section("Text") {
                 Picker("Font", selection: $model.fontStyle) {
-                    Text("Serif").tag(0); Text("Sans Serif").tag(1); Text("Monospaced").tag(2)
+                    Text("Serif").tag(0); Text("Serif Italic").tag(3); Text("Sans Serif").tag(1)
+                    Text("Rounded").tag(4); Text("Monospaced").tag(2)
                 }
                 LabeledContent("Size") {
                     Slider(value: Binding(get: { Double(model.fontSize) }, set: { model.fontSize = CGFloat($0.rounded()) }), in: 12...44) {
@@ -252,14 +315,54 @@ struct MainView: View {
                     } minimumValueLabel: { Image(systemName: "textformat.size.smaller") } maximumValueLabel: { Image(systemName: "textformat.size.larger") }
                     .labelsHidden()
                 }
+                LabeledContent("Colour") {
+                    HStack(spacing: 7) {
+                        ForEach(0..<Prompter.textColors.count, id: \.self) { i in
+                            Button { model.textColor = i } label: {
+                                Circle().fill(Color(nsColor: Prompter.textColors[i].1))
+                                    .frame(width: 16, height: 16)
+                                    .overlay(Circle().strokeBorder(Color.primary.opacity(model.textColor == i ? 0.9 : 0.15), lineWidth: model.textColor == i ? 2 : 1))
+                            }
+                            .buttonStyle(.plain)
+                            .help(Prompter.textColors[i].0)
+                            .accessibilityLabel(Prompter.textColors[i].0 + " text")
+                        }
+                    }
+                }
+                Toggle("Right-to-left text", isOn: $model.rtl)
             }
             Section("Prompter") {
-                Picker("Width", selection: $model.sizePreset) {
-                    Text("Compact").tag(0); Text("Regular").tag(1); Text("Wide").tag(2)
+                LabeledContent("Width") {
+                    HStack {
+                        Slider(value: Binding(get: { model.widthPt }, set: { model.widthPt = $0.rounded() }), in: 300...680).labelsHidden()
+                        Text("\(Int(model.widthPt))").monospacedDigit().foregroundStyle(.secondary).frame(width: 32, alignment: .trailing)
+                    }
                 }
-                .pickerStyle(.segmented)
+                Stepper("Lines shown: \(model.lineCount)", value: $model.lineCount, in: 2...6)
                 Toggle("Liquid Glass", isOn: $model.glass)
                 Toggle("Colour wave", isOn: $model.border)
+            }
+            Section("Timing") {
+                LabeledContent("Target") {
+                    HStack(spacing: 6) {
+                        Text(model.targetMinutes > 0 ? "\(Int(model.targetMinutes)) min" : "Auto")
+                            .monospacedDigit().foregroundStyle(.secondary)
+                        Stepper("Target", value: $model.targetMinutes, in: 0...120, step: 1).labelsHidden()
+                    }
+                }
+                Text(model.targetMinutes > 0 ? "The timer counts down to your target and then counts how far over you are."
+                                             : "Auto uses the word count at about 150 words a minute.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Practice") {
+                Picker("Memorise", selection: $model.memorize) {
+                    ForEach(0..<Prompter.memorizeNames.count, id: \.self) { Text(Prompter.memorizeNames[$0]).tag($0) }
+                }
+                Toggle("Live captions", isOn: $model.captions)
+                if model.captions {
+                    Text("Shows what your Mac is playing — the people on a call — in the prompter instead of the script.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
         }
         .formStyle(.grouped)
@@ -269,7 +372,7 @@ struct MainView: View {
     /// A live miniature of the prompter, drawn by the same view that draws the real one.
     private var preview: some View {
         let m = StageMetrics(notchW: 150, notchH: 20, bodyW: model.bodyWidth, bodyH: model.bodyHeight)
-        let scale = min(240 / m.panelSize.width, 1)
+        let scale = min(250 / m.panelSize.width, 1)
         return ZStack(alignment: .top) {
             Rectangle().fill(.quaternary)
             NotchStage(p: 1, metrics: m, model: model)
@@ -285,9 +388,88 @@ struct MainView: View {
     }
 }
 
+/// Rewrites the script in a chosen tone with Apple Intelligence, shows the result, and only replaces the
+/// script when asked. The original is kept as its own script.
+struct PolishSheet: View {
+    @ObservedObject var model: Prompter
+    @ObservedObject var library: ScriptLibrary
+    @ObservedObject var ui: WindowState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Polish with Apple Intelligence").font(.title3.weight(.semibold))
+            if let reason = Polisher.unavailableReason() {
+                Label(reason, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+            } else {
+                Picker("Tone", selection: $ui.tone) {
+                    ForEach(0..<Polisher.tones.count, id: \.self) { Text(Polisher.tones[$0]).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .disabled(ui.polishing)
+                ScrollView {
+                    Text(ui.polished ?? model.script)
+                        .font(.body)
+                        .foregroundStyle(ui.polished == nil ? .secondary : .primary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                        .padding(10)
+                }
+                .frame(height: 260)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(nsColor: .textBackgroundColor)))
+                if ui.polishing { ProgressView(value: ui.polishProgress) }
+                if let err = ui.polishError { Text(err).font(.callout).foregroundStyle(.red) }
+                Text(ui.polished == nil ? "Runs on this Mac. Names, facts and numbers are kept."
+                                        : "Replacing keeps your original as a separate script.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { ui.showPolish = false }
+                    .keyboardShortcut(.cancelAction)
+                if ui.polished == nil {
+                    Button("Polish") { run() }
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(ui.polishing || Polisher.unavailableReason() != nil)
+                } else {
+                    Button("Try Again") { run() }.disabled(ui.polishing)
+                    Button("Replace Script") {
+                        if let new = ui.polished {
+                            library.saveCopy(text: model.script + "\n\n(original before polish)", folder: library.selectedFolder)
+                            model.script = new
+                        }
+                        ui.showPolish = false
+                    }
+                    .keyboardShortcut(.defaultAction)
+                }
+            }
+        }
+        .padding(20)
+        .frame(width: 520)
+    }
+
+    private func run() {
+        let text = model.script
+        let tone = ui.tone
+        ui.polishing = true
+        ui.polishError = nil
+        ui.polishProgress = 0
+        Task {
+            do {
+                let out = try await Polisher.polish(text, tone: tone) { p in
+                    DispatchQueue.main.async { ui.polishProgress = p }
+                }
+                await MainActor.run { ui.polished = out; ui.polishing = false }
+            } catch {
+                await MainActor.run { ui.polishError = error.localizedDescription; ui.polishing = false }
+            }
+        }
+    }
+}
+
 /// App-level settings (⌘,): things that apply to every script rather than to the one being edited.
 struct SettingsView: View {
     @ObservedObject var model: Prompter
+    @ObservedObject var shortcuts = ShortcutStore.shared
 
     var body: some View {
         TabView {
@@ -295,6 +477,16 @@ struct SettingsView: View {
                 Section("Look") {
                     Toggle("Liquid Glass prompter", isOn: $model.glass)
                     Toggle("Progress widget while presenting", isOn: $model.widget)
+                }
+                Section("Behaviour") {
+                    LabeledContent("Hide when idle") {
+                        HStack {
+                            Slider(value: Binding(get: { model.autoHideSeconds }, set: { model.autoHideSeconds = ($0 / 5).rounded() * 5 }), in: 0...120).labelsHidden()
+                            Text(model.autoHideSeconds == 0 ? "Never" : "\(Int(model.autoHideSeconds)) s")
+                                .monospacedDigit().foregroundStyle(.secondary).frame(width: 44, alignment: .trailing)
+                        }
+                    }
+                    Toggle("Show the prompter when a camera turns on", isOn: $model.cameraAutoShow)
                 }
                 Section {
                     Toggle("Hide the prompter from screen sharing", isOn: $model.ghost)
@@ -307,21 +499,32 @@ struct SettingsView: View {
             .tabItem { Label("General", systemImage: "gearshape") }
 
             Form {
-                Section("Anywhere on your Mac") {
-                    shortcut("Show or hide the prompter", "⌃⌥Space")
-                    shortcut("Pause or resume", "⌃⌥P")
-                    shortcut("Back to the start", "⌃⌥R")
-                    shortcut("Faster / slower", "⌃⌥↑  ⌃⌥↓")
+                Section {
+                    ForEach(ShortcutAction.allCases) { a in
+                        LabeledContent {
+                            ShortcutRecorder(action: a)
+                        } label: {
+                            Text(a.title)
+                            Text(a.alwaysOn ? "Anywhere" : "While the prompter shows").font(.caption)
+                        }
+                    }
+                } header: {
+                    Text("Click a shortcut, then press the new keys. Esc cancels.")
                 }
-                Section("In NotchScript") {
-                    shortcut("New script", "⌘N")
-                    shortcut("Settings", "⌘,")
+                Section("With NotchScript in front") {
+                    shortcut("Pause or resume", "Space")
+                    shortcut("Scroll a line", "↑  ↓")
+                    shortcut("Previous / next section", "←  →")
+                    shortcut("Close the prompter", "Esc")
+                }
+                Section {
+                    Button("Restore Default Shortcuts") { shortcuts.resetAll() }
                 }
             }
             .formStyle(.grouped)
             .tabItem { Label("Shortcuts", systemImage: "keyboard") }
         }
-        .frame(width: 460, height: 400)
+        .frame(width: 520, height: 520)
     }
 
     private func shortcut(_ title: String, _ keys: String) -> some View {
@@ -354,7 +557,7 @@ final class EditorController: NSObject {
             w.title = "NotchScript"
             w.toolbarStyle = .unified
             w.isReleasedWhenClosed = false
-            let host = NSHostingController(rootView: MainView(model: model, library: library, ui: ui, toggle: { [weak self] in self?.toggle() }))
+            let host = NSHostingController(rootView: MainView(model: model, library: library, ui: ui, toggle: { [weak self] in self?.toggle() }, dictate: { [weak self] in self?.dictate() }))
             host.sceneBridgingOptions = [.toolbars, .title]
             w.contentViewController = host
             w.setContentSize(NSSize(width: 1040, height: 640))
@@ -381,9 +584,33 @@ final class EditorController: NSObject {
         }
     }
 
+    func showPolish() {
+        show()
+        ui.polished = nil; ui.polishError = nil
+        ui.showPolish = true
+    }
+
+    /// Puts the cursor at the end of the script and starts macOS dictation there.
+    func dictate() {
+        show()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            guard let w = self?.window, let tv = Self.textView(in: w.contentView) else { NSSound.beep(); return }
+            w.makeFirstResponder(tv)
+            tv.setSelectedRange(NSRange(location: (tv.string as NSString).length, length: 0))
+            NSApp.sendAction(Selector(("startDictation:")), to: nil, from: self)
+        }
+    }
+
+    private static func textView(in view: NSView?) -> NSTextView? {
+        guard let view else { return nil }
+        if let tv = view as? NSTextView, tv.isEditable { return tv }
+        for sub in view.subviews { if let tv = textView(in: sub) { return tv } }
+        return nil
+    }
+
     func showSettings() {
         if settingsWindow == nil {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 400),
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 520),
                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
             w.title = "NotchScript Settings"
             w.isReleasedWhenClosed = false
@@ -431,7 +658,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var link: CADisplayLink?
     private var lastTick = CACurrentMediaTime()
     private var readingKeys: [UInt32] = []
+    private var toggleKey: UInt32?
     private var scrollMonitor: Any?
+    private var keyMonitor: Any?
+    private let camera = CameraWatcher()
+    private var shownByCamera = false
+    private let captionEngine = CaptionEngine()
     private var bodyRectOnScreen = NSRect.zero
     private var hostedMetrics: StageMetrics?
     private var bag = Set<AnyCancellable>()
@@ -462,13 +694,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self, self.model.shown else { return }
             if on { self.startVoice() } else { self.voice.stop() }
         }.store(in: &bag)
-        Publishers.Merge3(model.$sizePreset.dropFirst().map { _ in () }, model.$fontSize.dropFirst().map { _ in () },
-                          model.$fontStyle.dropFirst().map { _ in () })
+        Publishers.Merge4(model.$widthPt.dropFirst().map { _ in () }, model.$fontSize.dropFirst().map { _ in () },
+                          model.$fontStyle.dropFirst().map { _ in () }, model.$lineCount.dropFirst().map { _ in () })
             .receive(on: RunLoop.main)
             .sink { [weak self] in if self?.model.shown == true { self?.relayout() } }
             .store(in: &bag)
+        model.$cameraAutoShow.receive(on: RunLoop.main).sink { [weak self] on in
+            guard let self, SelfTest.dir == nil else { return }
+            if on { self.camera.start() } else { self.camera.stop() }
+        }.store(in: &bag)
+        camera.onChange = { [weak self] on in self?.cameraChanged(on) }
+        model.$captions.dropFirst().receive(on: RunLoop.main).sink { [weak self] on in
+            guard let self else { return }
+            if on && self.model.shown { self.captionEngine.start(locale: ScriptParser.speechLocale(for: self.model.script)) }
+            if !on { self.captionEngine.stop(); self.model.captionText = ""; self.model.captionNote = nil }
+        }.store(in: &bag)
+        captionEngine.onText = { [weak self] t in self?.model.captionText = t }
+        captionEngine.onNote = { [weak self] n in self?.model.captionNote = n }
+        model.onAutoHide = { [weak self] in self?.hide() }
 
-        HotKeys.shared.register(key: kVK_Space) { [weak self] in self?.toggle() }
+        ShortcutStore.shared.onChange = { [weak self] in self?.registerShortcuts() }
+        registerShortcuts()
+        // plain keys while NotchScript is the active app and the prompter is showing (not while typing a script)
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
+            guard let self, self.model.shown else { return e }
+            if let tv = NSApp.keyWindow?.firstResponder as? NSTextView, tv.isEditable { return e }
+            if NSApp.keyWindow?.firstResponder is NSTextField { return e }
+            guard e.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return e }
+            switch Int(e.keyCode) {
+            case kVK_Space: self.model.paused.toggle(); self.model.markActivity(); return nil
+            case kVK_UpArrow: self.model.nudge(by: -self.model.lineHeight); return nil
+            case kVK_DownArrow: self.model.nudge(by: self.model.lineHeight); return nil
+            case kVK_LeftArrow: self.model.jumpSection(-1); return nil
+            case kVK_RightArrow: self.model.jumpSection(1); return nil
+            case kVK_Escape: self.hide(); return nil
+            default: return e
+            }
+        }
 
         voice.onLevel = { [weak self] v in self?.model.rawLevel = v }
         voice.onHeard = { [weak self] keys in self?.model.heard(keys) }
@@ -533,6 +795,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let file = submenu("File")
         let newItem = file.addItem(withTitle: "New Script", action: #selector(newScriptAction), keyEquivalent: "n")
         newItem.target = self
+        let folderItem = file.addItem(withTitle: "New Folder", action: #selector(newFolderAction), keyEquivalent: "n")
+        folderItem.keyEquivalentModifierMask = [.command, .shift]
+        folderItem.target = self
+        file.addItem(.separator())
+        let importItem = file.addItem(withTitle: "Import…", action: #selector(importAction), keyEquivalent: "o")
+        importItem.target = self
 
         let edit = submenu("Edit")
         edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
@@ -543,6 +811,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.addItem(.separator())
+        let dict = edit.addItem(withTitle: "Dictate", action: #selector(dictateAction), keyEquivalent: "d")
+        dict.keyEquivalentModifierMask = [.command, .shift]
+        dict.target = self
+
+        let scriptMenu = submenu("Script")
+        let polish = scriptMenu.addItem(withTitle: "Polish with Apple Intelligence…", action: #selector(polishAction), keyEquivalent: "p")
+        polish.keyEquivalentModifierMask = [.command, .shift]
+        polish.target = self
 
         let prompter = submenu("Prompter")
         prompter.delegate = self
@@ -562,8 +839,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let ctrlOpt: NSEvent.ModifierFlags = [.control, .option]
-        let up = String(UnicodeScalar(NSUpArrowFunctionKey)!), down = String(UnicodeScalar(NSDownArrowFunctionKey)!)
         func add(_ title: String, _ sel: Selector, key: String = "", mods: NSEvent.ModifierFlags = [.command], on: Bool? = nil) {
             let item = NSMenuItem(title: title, action: sel, keyEquivalent: key)
             item.keyEquivalentModifierMask = mods
@@ -571,24 +846,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let on { item.state = on ? .on : .off }
             menu.addItem(item)
         }
-        add(model.shown ? "Hide Prompter" : "Show Prompter", #selector(toggleAction), key: " ", mods: ctrlOpt)
+        func addAction(_ title: String, _ sel: Selector, _ a: ShortcutAction, on: Bool? = nil) {
+            let (k, m) = Self.menuKey(ShortcutStore.shared.combo(a))
+            add(title, sel, key: k, mods: m, on: on)
+        }
+        addAction(model.shown ? "Hide Prompter" : "Show Prompter", #selector(toggleAction), .toggle)
         if menu !== prompterMenu { add("Open NotchScript", #selector(editAction)) }
-        add(model.paused ? "Resume" : "Pause", #selector(pauseAction), key: "p", mods: ctrlOpt)
-        add("Back to Start", #selector(restartAction), key: "r", mods: ctrlOpt)
+        addAction(model.paused ? "Resume" : "Pause", #selector(pauseAction), .pause)
+        addAction("Back to Start", #selector(restartAction), .restart)
+        addAction("Previous Section", #selector(prevSectionAction), .previousSection)
+        addAction("Next Section", #selector(nextSectionAction), .nextSection)
         menu.addItem(.separator())
         add("Follow My Voice", #selector(voiceAction), on: model.voiceFollow)
+        addAction("Live Captions", #selector(captionsAction), .captions, on: model.captions)
+        let mem = NSMenuItem(title: "Memorise", action: nil, keyEquivalent: "")
+        let memSub = NSMenu()
+        for (i, name) in Prompter.memorizeNames.enumerated() {
+            let it = NSMenuItem(title: name, action: #selector(memorizeAction(_:)), keyEquivalent: "")
+            it.target = self; it.tag = i; it.state = model.memorize == i ? .on : .off
+            memSub.addItem(it)
+        }
+        mem.submenu = memSub
+        menu.addItem(mem)
         add("Hide from Screen Sharing", #selector(ghostAction), on: model.ghost)
         add("Colour Wave", #selector(borderAction), on: model.border)
         menu.addItem(.separator())
-        add("Faster", #selector(fasterAction), key: up, mods: ctrlOpt)
-        add("Slower", #selector(slowerAction), key: down, mods: ctrlOpt)
+        addAction("Faster", #selector(fasterAction), .faster)
+        addAction("Slower", #selector(slowerAction), .slower)
         add("Larger Text", #selector(largerAction))
         add("Smaller Text", #selector(smallerAction))
         let size = NSMenuItem(title: "Prompter Size", action: nil, keyEquivalent: "")
         let sub = NSMenu()
         for (i, name) in ["Compact", "Regular", "Wide"].enumerated() {
             let it = NSMenuItem(title: name, action: #selector(sizeAction(_:)), keyEquivalent: "")
-            it.target = self; it.tag = i; it.state = model.sizePreset == i ? .on : .off
+            it.target = self; it.tag = i; it.state = Int(model.widthPt) == [380, 446, 560][i] ? .on : .off
             sub.addItem(it)
         }
         size.submenu = sub
@@ -600,6 +891,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func toggleAction() { toggle() }
+    @objc private func prevSectionAction() { model.jumpSection(-1) }
+    @objc private func nextSectionAction() { model.jumpSection(1) }
+    @objc private func captionsAction() { model.captions.toggle() }
+    @objc private func memorizeAction(_ sender: NSMenuItem) { model.memorize = sender.tag }
+    @objc private func newFolderAction() { library.newFolder(); editor.show() }
+    @objc private func importAction() { editor.show(); library.importWithPanel() }
+    @objc private func dictateAction() { editor.dictate() }
+    @objc private func polishAction() { editor.showPolish() }
+
+    /// The menu's key equivalent for a shortcut, so menus show what the person chose.
+    static func menuKey(_ c: KeyCombo) -> (String, NSEvent.ModifierFlags) {
+        var m: NSEvent.ModifierFlags = []
+        if c.mods & controlKey != 0 { m.insert(.control) }
+        if c.mods & optionKey != 0 { m.insert(.option) }
+        if c.mods & shiftKey != 0 { m.insert(.shift) }
+        if c.mods & cmdKey != 0 { m.insert(.command) }
+        let k: String
+        switch c.key {
+        case kVK_Space: k = " "
+        case kVK_UpArrow: k = String(UnicodeScalar(NSUpArrowFunctionKey)!)
+        case kVK_DownArrow: k = String(UnicodeScalar(NSDownArrowFunctionKey)!)
+        case kVK_LeftArrow: k = String(UnicodeScalar(NSLeftArrowFunctionKey)!)
+        case kVK_RightArrow: k = String(UnicodeScalar(NSRightArrowFunctionKey)!)
+        default:
+            let n = KeyCombo.name(of: c.key)
+            k = n.count == 1 ? n.lowercased() : ""
+        }
+        return (k, k.isEmpty ? [] : m)
+    }
     @objc private func editAction() { editor.show() }
     @objc private func settingsAction() { editor.showSettings() }
     @objc private func restartAction() { model.restartWithReplay() }
@@ -666,6 +986,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func toggle() { model.shown ? hide() : show() }
 
+    private func run(_ a: ShortcutAction) {
+        model.markActivity()
+        switch a {
+        case .toggle: toggle()
+        case .pause: model.paused.toggle()
+        case .restart: model.restartWithReplay()
+        case .faster: fasterAction()
+        case .slower: slowerAction()
+        case .previousSection: model.jumpSection(-1)
+        case .nextSection: model.jumpSection(1)
+        case .memorize: model.memorize = (model.memorize + 1) % Prompter.memorizeNames.count
+        case .captions: model.captions.toggle()
+        }
+    }
+
+    /// (Re)registers the global shortcuts: show/hide always, the rest only while the prompter is showing.
+    private func registerShortcuts() {
+        if let t = toggleKey { HotKeys.shared.unregister(t) }
+        let c = ShortcutStore.shared.combo(.toggle)
+        toggleKey = HotKeys.shared.register(key: c.key, modifiers: c.mods) { [weak self] in self?.run(.toggle) }
+        if model.shown { registerReadingKeys() }
+    }
+
+    private func registerReadingKeys() {
+        readingKeys.forEach(HotKeys.shared.unregister)
+        readingKeys = ShortcutAction.allCases.filter { !$0.alwaysOn }.map { a in
+            let c = ShortcutStore.shared.combo(a)
+            return HotKeys.shared.register(key: c.key, modifiers: c.mods) { [weak self] in self?.run(a) }
+        }
+    }
+
+    private func cameraChanged(_ on: Bool) {
+        guard model.cameraAutoShow else { return }
+        if on && !model.shown && !model.tokens.isEmpty { shownByCamera = true; show() }
+        if !on && model.shown && shownByCamera { hide() }
+    }
+
     private func show() {
         model.elapsed = 0
         model.elapsedSeconds = 0
@@ -684,18 +1041,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             link = l
         }
         if model.voiceFollow { startVoice() }
-        if readingKeys.isEmpty {
-            readingKeys = [
-                HotKeys.shared.register(key: kVK_UpArrow) { [weak self] in self?.fasterAction() },
-                HotKeys.shared.register(key: kVK_DownArrow) { [weak self] in self?.slowerAction() },
-                HotKeys.shared.register(key: kVK_ANSI_P) { [weak self] in self?.model.paused.toggle() },
-                HotKeys.shared.register(key: kVK_ANSI_R) { [weak self] in self?.model.restartWithReplay() },
-            ]
-        }
+        registerReadingKeys()
+        model.markActivity()
+        if model.captions { captionEngine.start(locale: ScriptParser.speechLocale(for: model.script)) }
     }
 
     func hide() {
         model.shown = false
+        shownByCamera = false
+        captionEngine.stop()
         widgetPanel.retire()
         model.hovering = false
         panel?.ignoresMouseEvents = true
@@ -845,6 +1199,52 @@ enum SelfTest {
     Second, what we learned. Small weekly reviews caught problems much earlier than the monthly ones did, so we are keeping them.
     """
 
+    /// Quick checks of the newer features, on a throw-away model state; results go into the report.
+    static func featureChecks(_ m: Prompter) -> [String: Any] {
+        var r: [String: Any] = [:]
+        // sections: three paragraphs separated by blank lines
+        m.script = "One two three four.\n\nFive six seven eight.\n\nNine ten eleven twelve."
+        m.rebuild(resetPosition: true)
+        r["sections"] = m.sectionStarts.count
+        m.jumpSection(1); let l1 = m.centreLine
+        m.jumpSection(1); let l2 = m.centreLine
+        m.jumpSection(-1); let l3 = m.centreLine
+        r["sectionJumps"] = "\(l1),\(l2),\(l3)"
+        // memorise: roughly a quarter / half / three quarters of 400 words hidden
+        var shares: [Int] = []
+        for level in 1...3 {
+            m.memorize = level
+            shares.append((0..<400).filter { m.hidden($0) }.count * 100 / 400)
+        }
+        m.memorize = 4; shares.append((0..<400).filter { m.hidden($0) }.count * 100 / 400)
+        m.memorize = 0
+        r["memorisePercent"] = shares.map(String.init).joined(separator: ",")
+        // timer target
+        m.targetMinutes = 3; r["targetSeconds"] = m.targetSeconds; m.targetMinutes = 0
+        // settings that change the layout
+        m.widthPt = 520; m.lineCount = 4
+        r["layout"] = "\(Int(m.bodyWidth))x\(Int(m.bodyHeight)) lines \(Int(m.visibleLines))"
+        m.widthPt = 446; m.lineCount = 3
+        // fonts all resolve
+        r["fonts"] = (0...4).map { i -> String in m.fontStyle = i; return m.nsFont.fontName }.joined(separator: " | ")
+        m.fontStyle = 0
+        // import: write a Word file with AppKit, read it back through the importer
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("ns-import-\(UUID().uuidString).docx")
+        let doc = NSAttributedString(string: "Imported heading\n\nThe body of an imported Word file.")
+        if let data = try? doc.data(from: NSRange(location: 0, length: doc.length), documentAttributes: [.documentType: NSAttributedString.DocumentType.officeOpenXML]) {
+            try? data.write(to: tmp)
+            r["importDocx"] = ScriptLibrary.readText(tmp)?.contains("imported Word file") == true
+            try? FileManager.default.removeItem(at: tmp)
+        }
+        // shortcut names
+        r["shortcutDisplay"] = ShortcutAction.allCases.map { ShortcutStore.shared.combo($0).display }.joined(separator: " ")
+        // camera and Apple Intelligence: just that they answer
+        r["cameraInUse"] = CameraWatcher.cameraInUse()
+        r["polishAvailable"] = Polisher.unavailableReason() ?? "yes"
+        r["polishChunks"] = Polisher.chunks(String(repeating: "word ", count: 250) + "\n\n" + String(repeating: "more ", count: 250)).count
+        return r
+    }
+
     static func run(_ app: AppDelegate) {
         guard let dir else { return }
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
@@ -853,6 +1253,9 @@ enum SelfTest {
         m.rebuild(resetPosition: true)
         m.speed = 20
         var report: [String: Any] = [:]
+        report["checks"] = featureChecks(m)
+        m.script = script
+        m.rebuild(resetPosition: true)
         var shots = 0
         let noSnap = ProcessInfo.processInfo.environment["NS_NOSNAP"] != nil   // pure timing run
         func snap(_ name: String) {

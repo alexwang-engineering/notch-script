@@ -14,8 +14,10 @@ struct ProgressWidget: View {
         HStack(spacing: 0) {
             ring(value: model.progress, color: .green, symbol: "text.alignleft",
                  label: "\(Int((model.progress * 100).rounded()))%", caption: "Read")
-            ring(value: timeFraction, color: model.elapsedSeconds > model.estimatedSeconds && model.estimatedSeconds > 0 ? .orange : .blue,
-                 symbol: "clock", label: clock(model.elapsedSeconds), caption: "of \(clock(model.estimatedSeconds))")
+            ring(value: timeFraction, color: model.elapsedSeconds > model.targetSeconds && model.targetSeconds > 0 ? .orange : .blue,
+                 symbol: model.targetMinutes > 0 ? "timer" : "clock",
+                 label: model.targetMinutes > 0 ? countdown : clock(model.elapsedSeconds),
+                 caption: model.targetMinutes > 0 ? "left of \(clock(model.targetSeconds))" : "of \(clock(model.targetSeconds))")
             ring(value: model.voiceFollow ? Double(min(model.level, 1)) : 0, color: .purple,
                  symbol: model.voiceFollow ? "waveform" : "mic.slash",
                  label: model.voiceFollow ? voiceWord : "Off", caption: "Voice")
@@ -34,8 +36,13 @@ struct ProgressWidget: View {
     }
 
     private var timeFraction: Double {
-        let total = model.estimatedSeconds
+        let total = model.targetSeconds
         return total > 0 ? min(Double(model.elapsedSeconds) / Double(total), 1) : 0
+    }
+
+    private var countdown: String {
+        let left = model.targetSeconds - model.elapsedSeconds
+        return left >= 0 ? clock(left) : "+" + clock(-left)
     }
 
     private var voiceWord: String {

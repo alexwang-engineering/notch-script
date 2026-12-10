@@ -185,7 +185,9 @@ final class Prompter: ObservableObject {
     // settings
     @Published var fontSize: CGFloat { didSet { d.set(Double(fontSize), forKey: "fontSize"); rebuild(resetPosition: false) } }
     @Published var speed: Double { didSet { d.set(speed, forKey: "speed") } }               // points per second
-    @Published var sizePreset: Int { didSet { d.set(sizePreset, forKey: "sizePreset"); rebuild(resetPosition: false) } }
+    /// the three quick sizes in the menu; picking one sets the width
+    @Published var sizePreset: Int { didSet { d.set(sizePreset, forKey: "sizePreset"); if didInit { widthPt = Double([380, 446, 560][min(max(sizePreset, 0), 2)]) } } }
+    private var didInit = false
     @Published var voiceFollow: Bool { didSet { d.set(voiceFollow, forKey: "voiceFollow") } }
     @Published var ghost: Bool { didSet { d.set(ghost, forKey: "ghost") } }
     @Published var border: Bool { didSet { d.set(border, forKey: "border") } }
@@ -193,7 +195,33 @@ final class Prompter: ObservableObject {
     @Published var glass: Bool { didSet { d.set(glass, forKey: "glass") } }
     /// a small glass panel with reading progress while the prompter is open
     @Published var widget: Bool { didSet { d.set(widget, forKey: "widget") } }
-    @Published var fontStyle: Int { didSet { d.set(fontStyle, forKey: "fontStyle"); rebuild(resetPosition: false) } }   // 0 serif, 1 sans, 2 mono
+    @Published var fontStyle: Int { didSet { d.set(fontStyle, forKey: "fontStyle"); rebuild(resetPosition: false) } }   // 0 serif, 1 sans, 2 mono, 3 italic serif, 4 rounded
+    /// width of the prompter in points, and how many lines of text it shows
+    @Published var widthPt: Double { didSet { d.set(widthPt, forKey: "widthPt"); rebuild(resetPosition: false) } }
+    @Published var lineCount: Int { didSet { d.set(lineCount, forKey: "lineCount") } }
+    /// 0 white, 1 green, 2 cyan, 3 yellow, 4 orange, 5 pink
+    @Published var textColor: Int { didSet { d.set(textColor, forKey: "textColor") } }
+    /// right-to-left scripts (Arabic, Hebrew, Urdu…)
+    @Published var rtl: Bool { didSet { d.set(rtl, forKey: "rtl") } }
+    /// target length of the talk in minutes; 0 uses the estimate from the word count
+    @Published var targetMinutes: Double { didSet { d.set(targetMinutes, forKey: "targetMinutes") } }
+    /// hide the prompter after this many seconds with nothing happening; 0 never
+    @Published var autoHideSeconds: Double { didSet { d.set(autoHideSeconds, forKey: "autoHideSeconds") } }
+    /// show the prompter when a camera turns on, hide it again when the camera turns off
+    @Published var cameraAutoShow: Bool { didSet { d.set(cameraAutoShow, forKey: "cameraAutoShow") } }
+    /// memorise practice: 0 off, 1–3 hide a quarter, half, three quarters of the words, 4 first letters only
+    @Published var memorize: Int { didSet { d.set(memorize, forKey: "memorize") } }
+
+    // live captions of what the Mac is playing (the other people in a call)
+    @Published var captions = false
+    @Published var captionText = ""
+    @Published var captionNote: String?
+
+    static let textColors: [(String, NSColor)] = [
+        ("White", NSColor(white: 0.93, alpha: 1)), ("Green", .systemGreen), ("Cyan", .systemCyan),
+        ("Yellow", .systemYellow), ("Orange", .systemOrange), ("Pink", .systemPink),
+    ]
+    static let memorizeNames = ["Off", "A quarter hidden", "Half hidden", "Three quarters hidden", "First letters only"]
 
     private let d: UserDefaults
     private var saveWork: DispatchWorkItem?
@@ -201,7 +229,11 @@ final class Prompter: ObservableObject {
     init(loadFromDisk: Bool = true, defaults: UserDefaults = .standard) {
         d = defaults
         persist = loadFromDisk
-        d.register(defaults: ["fontSize": 24.0, "speed": 20.0, "sizePreset": 1, "voiceFollow": false, "ghost": true, "border": true, "fontStyle": 0, "glass": true, "widget": true])
+        d.register(defaults: ["fontSize": 24.0, "speed": 20.0, "sizePreset": 1, "voiceFollow": false, "ghost": true, "border": true, "fontStyle": 0, "glass": true, "widget": true,
+                              "lineCount": 3, "textColor": 0, "rtl": false, "targetMinutes": 0.0, "autoHideSeconds": 0.0,
+                              "cameraAutoShow": false, "memorize": 0])
+        // the old three-size setting becomes the starting width
+        d.register(defaults: ["widthPt": Double([380, 446, 560][min(max(d.integer(forKey: "sizePreset"), 0), 2)])])
         fontStyle = d.integer(forKey: "fontStyle")
         fontSize = CGFloat(d.double(forKey: "fontSize"))
         speed = d.double(forKey: "speed")
@@ -211,7 +243,16 @@ final class Prompter: ObservableObject {
         border = d.bool(forKey: "border")
         glass = d.bool(forKey: "glass")
         widget = d.bool(forKey: "widget")
+        widthPt = d.double(forKey: "widthPt")
+        lineCount = d.integer(forKey: "lineCount")
+        textColor = d.integer(forKey: "textColor")
+        rtl = d.bool(forKey: "rtl")
+        targetMinutes = d.double(forKey: "targetMinutes")
+        autoHideSeconds = d.double(forKey: "autoHideSeconds")
+        cameraAutoShow = d.bool(forKey: "cameraAutoShow")
+        memorize = d.integer(forKey: "memorize")
         if loadFromDisk, let s = try? String(contentsOf: Self.scriptURL, encoding: .utf8) { script = s }
+        didInit = true
         rebuild(resetPosition: true)
     }
 
@@ -233,8 +274,8 @@ final class Prompter: ObservableObject {
     }
 
     // geometry that depends on settings
-    var bodyWidth: CGFloat { [380, 446, 560][min(max(sizePreset, 0), 2)] }
-    var visibleLines: CGFloat { 3 }       // the line being read, one above, one below — at every width
+    var bodyWidth: CGFloat { CGFloat(min(max(widthPt, 300), 680)) }
+    var visibleLines: CGFloat { CGFloat(min(max(lineCount, 2), 6)) }
     var lineHeight: CGFloat { ceil(fontSize * 1.36) }
     var textWidth: CGFloat { bodyWidth - 54 }
     var bodyHeight: CGFloat { visibleLines * lineHeight + 10 + 30 }
@@ -242,6 +283,14 @@ final class Prompter: ObservableObject {
         switch fontStyle {
         case 2: return NSFont.monospacedSystemFont(ofSize: fontSize, weight: .medium)
         case 1: return NSFont.systemFont(ofSize: fontSize, weight: .semibold)
+        case 3:
+            let base = NSFont.systemFont(ofSize: fontSize, weight: .bold)
+            if let desc = base.fontDescriptor.withDesign(.serif)?.withSymbolicTraits([.italic, .bold]), let f = NSFont(descriptor: desc, size: fontSize) { return f }
+            return base
+        case 4:
+            let base = NSFont.systemFont(ofSize: fontSize, weight: .bold)
+            if let desc = base.fontDescriptor.withDesign(.rounded), let f = NSFont(descriptor: desc, size: fontSize) { return f }
+            return base
         default:
             let base = NSFont.systemFont(ofSize: fontSize, weight: .bold)
             if let desc = base.fontDescriptor.withDesign(.serif), let f = NSFont(descriptor: desc, size: fontSize) { return f }
@@ -279,6 +328,10 @@ final class Prompter: ObservableObject {
         if start < tokens.count { out.append(ScriptLine(tokens: start..<tokens.count)) }
         lines = out
         lineOfToken = map
+        // a section starts on the first line and on the first line after every blank line
+        var starts: [Int] = []
+        for (i, l) in out.enumerated() where !l.tokens.isEmpty && (i == 0 || out[i - 1].tokens.isEmpty) { starts.append(i) }
+        sectionStarts = starts
         if resetPosition || tokens.isEmpty {
             scrollY = 0; currentToken = 0; unitPos = 0
         } else {
@@ -289,11 +342,46 @@ final class Prompter: ObservableObject {
         }
     }
 
+    /// line numbers where sections (paragraphs separated by a blank line) begin
+    private(set) var sectionStarts: [Int] = []
+    var onAutoHide: (() -> Void)?
+    private var lastActivity: TimeInterval = CACurrentMediaTime()
+    func markActivity() { lastActivity = CACurrentMediaTime() }
+
+    /// talk length to aim for: the target if one is set, otherwise the estimate
+    var targetSeconds: Int { targetMinutes > 0 ? Int((targetMinutes * 60).rounded()) : estimatedSeconds }
+
+    /// Jump to the start of the previous or next section. Going back from inside a section goes to its start first.
+    func jumpSection(_ dir: Int) {
+        guard !sectionStarts.isEmpty else { return }
+        let here = centreLine
+        let target: Int?
+        if dir > 0 {
+            target = sectionStarts.first { $0 > here }
+        } else {
+            let before = sectionStarts.filter { $0 < here }
+            target = before.last ?? sectionStarts.first
+        }
+        guard let line = target else { return }
+        nudge(by: CGFloat(line) * lineHeight - scrollY)
+        velocity = 0; followVelocity = 0
+        markActivity()
+    }
+
+    /// whether a word is hidden for memorising practice (the same words stay hidden every time)
+    func hidden(_ token: Int) -> Bool {
+        guard memorize > 0 else { return false }
+        if memorize >= 4 { return true }
+        var h = UInt64(token &* 2654435761) ^ 0x9E3779B97F4A7C15
+        h = (h ^ (h >> 29)) &* 0xBF58476D1CE4E5B9
+        return Int(h % 100) < memorize * 25
+    }
+
     var maxScroll: CGFloat { CGFloat(max(lines.count - 1, 0)) * lineHeight }
     var centreLine: Int { Int((scrollY / max(lineHeight, 1)).rounded()) }
     var wordTracking: Bool { voiceState == .following }
 
-    func restart() { scrollY = 0; currentToken = 0; unitPos = 0; paused = false; velocity = 0; followVelocity = 0 }
+    func restart() { markActivity(); scrollY = 0; currentToken = 0; unitPos = 0; paused = false; velocity = 0; followVelocity = 0 }
 
     /// Back to the start while the prompter is showing: it disappears in a single frame and pours in again
     /// from the notch with the full opening, the way CueNotch replays it.
@@ -311,6 +399,7 @@ final class Prompter: ObservableObject {
     }
 
     func nudge(by points: CGFloat) {
+        markActivity()
         scrollY = min(max(scrollY + points, 0), maxScroll)
         if wordTracking, centreLine < lines.count {
             // a manual jump moves the listening position too
@@ -326,6 +415,11 @@ final class Prompter: ObservableObject {
             elapsed += dt
             let sec = Int(elapsed)
             if sec != elapsedSeconds { elapsedSeconds = sec }
+            if rawLevel > 0.12 || hovering { lastActivity = now }
+            if autoHideSeconds > 0 && now - lastActivity > autoHideSeconds {
+                lastActivity = now
+                onAutoHide?()
+            }
         }
         let eased = level + (rawLevel - level) * CGFloat(1 - exp(-dt * (rawLevel > level ? 22 : 9)))
         if abs(eased - level) > 0.002 { level = eased } else if rawLevel == 0 && level != 0 && level < 0.004 { level = 0 }
@@ -383,6 +477,7 @@ final class Prompter: ObservableObject {
         let near = bestJ >= unitPos - 1 && bestJ <= unitPos + 1
         let strongSingle = bestRun == 1 && near && (lastKey.count >= 3 || lastKey.contains(where: ScriptParser.isCJK))
         guard bestRun >= 2 || strongSingle else { return }
+        markActivity()
         if bestJ + 1 < unitPos && bestRun < 3 { return }          // going back needs real evidence
         unitPos = bestJ + 1
         currentToken = unitPos < units.count ? units[unitPos].token : tokens.count

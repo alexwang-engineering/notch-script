@@ -1,9 +1,13 @@
 import AppKit
 import Combine
 
-/// One script in the library: a plain text file in Application Support/NotchScript/Scripts.
+import UniformTypeIdentifiers
+
+/// One script in the library: a plain text file in Application Support/NotchScript/Scripts,
+/// either at the top or inside a folder there.
 struct ScriptDoc: Identifiable, Equatable {
-    let id: String                 // file name without extension
+    let id: String                 // path inside Scripts without extension: "uuid" or "Folder/uuid"
+    var folder: String             // "" for the top level
     var title: String
     var words: Int
     var modified: Date
@@ -15,6 +19,9 @@ final class ScriptLibrary: ObservableObject {
     @Published private(set) var docs: [ScriptDoc] = []
     @Published private(set) var selected: String?
     @Published var pendingDelete: ScriptDoc?          // asked to delete, waiting for confirmation
+    @Published private(set) var folders: [String] = []
+    @Published var renaming: String?                   // folder being renamed
+    @Published var renameText = ""
 
     private let dir: URL
     private let model: Prompter
@@ -54,33 +61,142 @@ final class ScriptLibrary: ObservableObject {
     }
 
     func reload() {
-        let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-        docs = files.filter { $0.pathExtension == "txt" }.map { f in
+        let fm = FileManager.default
+        let top = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey, .isDirectoryKey])) ?? []
+        var found: [(URL, String)] = []
+        var dirs: [String] = []
+        for u in top {
+            if (try? u.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+                let name = u.lastPathComponent
+                dirs.append(name)
+                for f in (try? fm.contentsOfDirectory(at: u, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] { found.append((f, name)) }
+            } else {
+                found.append((u, ""))
+            }
+        }
+        folders = dirs.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        docs = found.filter { $0.0.pathExtension == "txt" }.map { f, folder in
             let text = (try? String(contentsOf: f, encoding: .utf8)) ?? ""
             let date = (try? f.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            return ScriptDoc(id: f.deletingPathExtension().lastPathComponent, title: Self.title(of: text),
-                             words: Self.wordCount(text), modified: date)
+            let base = f.deletingPathExtension().lastPathComponent
+            return ScriptDoc(id: folder.isEmpty ? base : folder + "/" + base, folder: folder,
+                             title: Self.title(of: text), words: Self.wordCount(text), modified: date)
         }
         .sorted { $0.modified > $1.modified }
     }
 
+    // MARK: folders
+
+    func newFolder() {
+        var name = "New Folder"
+        var n = 2
+        while folders.contains(name) { name = "New Folder \(n)"; n += 1 }
+        try? FileManager.default.createDirectory(at: dir.appendingPathComponent(name, isDirectory: true), withIntermediateDirectories: true)
+        reload()
+        renaming = name
+        renameText = name
+    }
+
+    func commitRename() {
+        guard let old = renaming else { return }
+        renaming = nil
+        let new = renameText.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+        guard !new.isEmpty, new != old, !folders.contains(new) else { return }
+        flush()
+        try? FileManager.default.moveItem(at: dir.appendingPathComponent(old, isDirectory: true), to: dir.appendingPathComponent(new, isDirectory: true))
+        if let sel = selected, sel.hasPrefix(old + "/") { selected = new + "/" + sel.dropFirst(old.count + 1) }
+        reload()
+    }
+
+    /// Removes a folder; its scripts move to the top level, so nothing is lost.
+    func removeFolder(_ name: String) {
+        flush()
+        for d in docs where d.folder == name { move(d.id, to: "") }
+        try? FileManager.default.removeItem(at: dir.appendingPathComponent(name, isDirectory: true))
+        reload()
+    }
+
+    func move(_ id: String, to folder: String) {
+        flush()
+        let base = (id as NSString).lastPathComponent
+        let newID = folder.isEmpty ? base : folder + "/" + base
+        guard newID != id else { return }
+        try? FileManager.default.moveItem(at: url(id), to: url(newID))
+        if selected == id { selected = newID; UserDefaults.standard.set(newID, forKey: "selectedScript") }
+        reload()
+    }
+
+    // MARK: import
+
+    static let importTypes: [UTType] = [.plainText, .utf8PlainText, .rtf, .rtfd,
+                                        UTType(filenameExtension: "md") ?? .plainText,
+                                        UTType(filenameExtension: "docx") ?? .data]
+
+    /// Reads plain text, Markdown, RTF and Word files as plain text.
+    static func readText(_ url: URL) -> String? {
+        let ext = url.pathExtension.lowercased()
+        if ["txt", "md", "markdown", "text"].contains(ext) || ext.isEmpty {
+            return (try? String(contentsOf: url, encoding: .utf8)) ?? (try? String(contentsOf: url, encoding: .isoLatin1))
+        }
+        var opts: [NSAttributedString.DocumentReadingOptionKey: Any] = [:]
+        switch ext {
+        case "docx": opts[.documentType] = NSAttributedString.DocumentType.officeOpenXML
+        case "doc": opts[.documentType] = NSAttributedString.DocumentType.docFormat
+        case "rtf": opts[.documentType] = NSAttributedString.DocumentType.rtf
+        case "rtfd": opts[.documentType] = NSAttributedString.DocumentType.rtfd
+        default: break
+        }
+        return (try? NSAttributedString(url: url, options: opts, documentAttributes: nil))?.string
+    }
+
+    /// Adds each file as a new script; returns how many could be read.
     @discardableResult
-    func create(text: String = "") -> String {
-        let id = UUID().uuidString
+    func importFiles(_ urls: [URL], into folder: String = "") -> Int {
+        flush()
+        var last: String?
+        for u in urls {
+            let access = u.startAccessingSecurityScopedResource()
+            defer { if access { u.stopAccessingSecurityScopedResource() } }
+            guard let text = Self.readText(u), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+            last = create(text: text, in: folder)
+        }
+        if let last { select(last) }
+        return last == nil ? 0 : urls.count
+    }
+
+    func importWithPanel() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = Self.importTypes
+        panel.allowsMultipleSelection = true
+        panel.message = "Choose text, Markdown, RTF or Word files to add as scripts."
+        panel.prompt = "Import"
+        if panel.runModal() == .OK { importFiles(panel.urls) }
+    }
+
+    /// Keeps a copy of a text as its own script without switching to it.
+    func saveCopy(text: String, folder: String) {
+        _ = create(text: text, in: folder)
+    }
+
+    @discardableResult
+    func create(text: String = "", in folder: String = "") -> String {
+        let id = folder.isEmpty ? UUID().uuidString : folder + "/" + UUID().uuidString
         try? text.write(to: url(id), atomically: true, encoding: .utf8)
         reload()
         return id
     }
 
-    func newScript() {
+    func newScript(in folder: String = "") {
         flush()
-        select(create())
+        select(create(in: folder))
     }
+
+    var selectedFolder: String { docs.first { $0.id == selected }?.folder ?? "" }
 
     func duplicate(_ id: String) {
         flush()
         let text = (try? String(contentsOf: url(id), encoding: .utf8)) ?? ""
-        select(create(text: text))
+        select(create(text: text, in: docs.first { $0.id == id }?.folder ?? ""))
     }
 
     func select(_ id: String) {
