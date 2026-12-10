@@ -13,6 +13,7 @@ final class VoiceFollower {
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var running = false
+    private var tapInstalled = false
     private var smoothed: Float = 0
     private var failures: [Date] = []
     private let lock = NSLock()
@@ -39,8 +40,13 @@ final class VoiceFollower {
         running = false
         task?.cancel(); task = nil
         lock.lock(); request?.endAudio(); request = nil; lock.unlock()
-        if engine.isRunning { engine.stop() }
-        engine.inputNode.removeTap(onBus: 0)
+        // Only touch the audio engine if it was actually used: asking for its input node opens the
+        // microphone hardware, which is slow and would happen on every hide otherwise.
+        if tapInstalled {
+            if engine.isRunning { engine.stop() }
+            engine.inputNode.removeTap(onBus: 0)
+            tapInstalled = false
+        }
         onLevel?(0)
         onState?(.off)
     }
@@ -54,7 +60,8 @@ final class VoiceFollower {
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { fail("No microphone was found."); return }
-        input.removeTap(onBus: 0)
+        if tapInstalled { input.removeTap(onBus: 0) }
+        tapInstalled = true
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
             guard let self else { return }
             self.lock.lock(); self.request?.append(buffer); self.lock.unlock()

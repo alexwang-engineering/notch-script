@@ -178,12 +178,15 @@ final class Prompter: ObservableObject {
     @Published var voiceFollow: Bool { didSet { d.set(voiceFollow, forKey: "voiceFollow") } }
     @Published var ghost: Bool { didSet { d.set(ghost, forKey: "ghost") } }
     @Published var border: Bool { didSet { d.set(border, forKey: "border") } }
+    @Published var mono: Bool { didSet { d.set(mono, forKey: "mono"); rebuild(resetPosition: false) } }
 
     private let d = UserDefaults.standard
     private var saveWork: DispatchWorkItem?
 
     init(loadFromDisk: Bool = true) {
-        d.register(defaults: ["fontSize": 20.0, "speed": 18.0, "sizePreset": 1, "voiceFollow": false, "ghost": true, "border": true])
+        persist = loadFromDisk
+        d.register(defaults: ["fontSize": 24.0, "speed": 20.0, "sizePreset": 1, "voiceFollow": false, "ghost": true, "border": true, "mono": true])
+        mono = d.bool(forKey: "mono")
         fontSize = CGFloat(d.double(forKey: "fontSize"))
         speed = d.double(forKey: "speed")
         sizePreset = d.integer(forKey: "sizePreset")
@@ -200,7 +203,10 @@ final class Prompter: ObservableObject {
         return dir.appendingPathComponent("script.txt")
     }
 
+    var persist = true
+
     private func saveScript() {
+        guard persist else { return }
         saveWork?.cancel()
         let text = script
         let w = DispatchWorkItem { try? text.write(to: Self.scriptURL, atomically: true, encoding: .utf8) }
@@ -209,14 +215,13 @@ final class Prompter: ObservableObject {
     }
 
     // geometry that depends on settings
-    var bodyWidth: CGFloat { [380, 460, 560][min(max(sizePreset, 0), 2)] }
+    var bodyWidth: CGFloat { [420, 520, 640][min(max(sizePreset, 0), 2)] }
     var visibleLines: CGFloat { [2, 3, 4][min(max(sizePreset, 0), 2)] }
     var lineHeight: CGFloat { ceil(fontSize * 1.42) }
-    var textWidth: CGFloat { bodyWidth - 44 }
-    var bodyHeight: CGFloat { visibleLines * lineHeight + 16 + 34 }
+    var textWidth: CGFloat { bodyWidth - 48 }
+    var bodyHeight: CGFloat { visibleLines * lineHeight + 10 + 30 }
     var nsFont: NSFont {
-        let base = NSFont.systemFont(ofSize: fontSize, weight: .medium)
-        return base
+        return mono ? NSFont.monospacedSystemFont(ofSize: fontSize, weight: .medium) : NSFont.systemFont(ofSize: fontSize, weight: .medium)
     }
 
     func rebuild(resetPosition: Bool) {
@@ -283,9 +288,16 @@ final class Prompter: ObservableObject {
         var y = Double(scrollY)
         if voiceState == .following {
             // critically damped spring towards the line being spoken: no overshoot, no sudden start
-            let line = currentToken < lineOfToken.count ? lineOfToken[currentToken] : lines.count - 1
-            let target = Double(CGFloat(line) * lineHeight)
-            let k = 46.0, c = 2 * k.squareRoot()
+            // Aim a little ahead of the spoken word and move through each line continuously, so the
+            // word being read stays on the centre line instead of the text jumping a line at a time.
+            var target = Double(maxScroll)
+            if currentToken < lineOfToken.count {
+                let line = lineOfToken[currentToken]
+                let range = lines[line].tokens
+                let through = range.count > 0 ? Double(currentToken - range.lowerBound + 1) / Double(range.count) : 0
+                target = (Double(line) + through - 0.5) * Double(lineHeight)
+            }
+            let k = 60.0, c = 2 * k.squareRoot()
             followVelocity += (k * (target - y) - c * followVelocity) * dt
             y += followVelocity * dt
             velocity = followVelocity

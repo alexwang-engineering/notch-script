@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import SwiftUI
+import Speech
 
 // MARK: - Global shortcuts (Carbon hot keys need no Accessibility permission)
 
@@ -40,23 +41,6 @@ final class HotKeys {
 }
 
 // MARK: - The overlay panel
-
-final class StageHostingView<V: View>: NSHostingView<V> {
-    var onMove: ((NSPoint?) -> Void)?
-    private var area: NSTrackingArea?
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let area { removeTrackingArea(area) }
-        let a = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
-        addTrackingArea(a)
-        area = a
-    }
-    override func mouseMoved(with event: NSEvent) { onMove?(convert(event.locationInWindow, from: nil)) }
-    override func mouseEntered(with event: NSEvent) { onMove?(convert(event.locationInWindow, from: nil)) }
-    override func mouseExited(with event: NSEvent) { onMove?(nil) }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-}
 
 final class NotchPanel: NSPanel {
     override var canBecomeKey: Bool { false }
@@ -116,7 +100,10 @@ final class EditorController: NSObject, NSTextViewDelegate, NSWindowDelegate {
 // MARK: - App
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
-    let model = Prompter()
+    let model = Prompter(loadFromDisk: SelfTest.dir == nil && SelfTest.speechArgs == nil)
+    var frameIntervals: [Double] = []
+    var panelForTest: NSPanel? { panel }
+    var metricsForTest: StageMetrics { metrics }
     private var panel: NotchPanel?
     private var metrics = StageMetrics(notchW: 180, notchH: 0, bodyW: 460, bodyH: 110)
     private var statusItem: NSStatusItem!
@@ -126,6 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var lastTick = CACurrentMediaTime()
     private var readingKeys: [UInt32] = []
     private var scrollMonitor: Any?
+    private var bodyRectOnScreen = NSRect.zero
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -149,6 +137,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             return e
         }
+        if SelfTest.dir != nil { SelfTest.run(self); return }
+        if SelfTest.speechArgs != nil { SelfTest.runSpeech(self); return }
         if model.script.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { editor.show() }
     }
 
@@ -178,6 +168,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         add("Faster", #selector(fasterAction), key: up, mods: ctrlOpt)
         add("Slower", #selector(slowerAction), key: down, mods: ctrlOpt)
+        add("Monospaced Font", #selector(monoAction), on: model.mono)
         add("Larger Text", #selector(largerAction))
         add("Smaller Text", #selector(smallerAction))
         let size = NSMenuItem(title: "Prompter Size", action: nil, keyEquivalent: "")
@@ -208,6 +199,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func largerAction() { model.fontSize = min(model.fontSize + 2, 44); relayout() }
     @objc private func smallerAction() { model.fontSize = max(model.fontSize - 2, 10); relayout() }
     @objc private func sizeAction(_ sender: NSMenuItem) { model.sizePreset = sender.tag; relayout() }
+    @objc private func monoAction() { model.mono.toggle(); relayout() }
     @objc private func quitAction() { NSApp.terminate(nil) }
     @objc private func screensChanged() { if model.shown { relayout() } }
 
@@ -248,18 +240,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let panel else { return }
         panel.sharingType = model.ghost ? .none : .readOnly
         let root = PrompterRoot(model: model, metrics: metrics, reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
-        let host = StageHostingView(rootView: root)
-        let m = metrics
-        host.onMove = { [weak self] pt in
-            guard let self else { return }
-            var inside = false
-            if let pt {
-                let body = NSRect(x: (size.width - m.bodyW) / 2, y: size.height - m.totalH, width: m.bodyW, height: m.totalH)
-                inside = body.contains(pt)
-            }
-            if self.model.hovering != inside { self.model.hovering = inside }
-        }
-        panel.contentView = host
+        panel.contentView = NSHostingView(rootView: root)
+        panel.ignoresMouseEvents = true
+        bodyRectOnScreen = NSRect(x: screen.frame.midX - metrics.bodyW / 2, y: screen.frame.maxY - metrics.totalH,
+                                  width: metrics.bodyW, height: metrics.bodyH)
         panel.setFrame(frame, display: true)
     }
 
@@ -291,6 +275,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func hide() {
         model.shown = false
         model.hovering = false
+        panel?.ignoresMouseEvents = true
         voice.stop()
         readingKeys.forEach(HotKeys.shared.unregister); readingKeys = []
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
@@ -302,6 +287,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func frame(_ link: CADisplayLink) {
         let now = link.targetTimestamp
+        if SelfTest.recording { frameIntervals.append(link.timestamp) }
+        // The panel lets every click through, except while the pointer is over the prompter itself,
+        // so the menu bar and whatever is underneath stay fully usable.
+        let inside = model.shown && bodyRectOnScreen.contains(NSEvent.mouseLocation)
+        if inside != model.hovering {
+            model.hovering = inside
+            panel?.ignoresMouseEvents = !inside
+        }
         model.tick(dt: min(max(now - lastTick, 0), 0.1), now: now)
         lastTick = now
     }
@@ -338,5 +331,153 @@ enum Preview {
         }
         shot("empty", 1) { model.voiceState = .off; model.level = 0; model.script = "" }
         print("tokens:", ScriptParser.tokens(text).prefix(12).map(\.text))
+    }
+}
+
+// MARK: - Self test: runs the real panel on the real screen, with no sound and no microphone
+
+enum SelfTest {
+    static var dir: String? = {
+        let a = CommandLine.arguments
+        if let i = a.firstIndex(of: "--selftest"), i + 1 < a.count { return a[i + 1] }
+        return nil
+    }()
+    static var recording = false
+    static var speechArgs: (audio: String, out: String)? = {
+        let a = CommandLine.arguments
+        if let i = a.firstIndex(of: "--speechtest"), i + 2 < a.count { return (a[i + 1], a[i + 2]) }
+        return nil
+    }()
+
+    /// Real on-device recognition of a spoken audio file, fed through the same matcher the microphone uses.
+    static func runSpeech(_ app: AppDelegate) {
+        guard let args = speechArgs else { return }
+        let m = app.model
+        m.script = script
+        m.rebuild(resetPosition: true)
+        var report: [String: Any] = ["result": "no answer to the speech-recognition permission prompt"]
+        var keep: [Any] = []
+        func finish() {
+            if let data = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]) {
+                try? data.write(to: URL(fileURLWithPath: args.out))
+            }
+            NSApp.terminate(nil)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { finish() }
+        SFSpeechRecognizer.requestAuthorization { status in
+            DispatchQueue.main.async {
+                report["authorization"] = status.rawValue
+                guard status == .authorized else { report["result"] = "speech recognition not authorised"; finish(); return }
+                let locale = ScriptParser.speechLocale(for: script)
+                report["locale"] = locale.identifier
+                guard let rec = SFSpeechRecognizer(locale: locale) else { report["result"] = "no recogniser for locale"; finish(); return }
+                report["onDeviceSupported"] = rec.supportsOnDeviceRecognition
+                guard rec.isAvailable, rec.supportsOnDeviceRecognition else { report["result"] = "on-device recognition unavailable"; finish(); return }
+                let req = SFSpeechURLRecognitionRequest(url: URL(fileURLWithPath: args.audio))
+                req.requiresOnDeviceRecognition = true
+                req.shouldReportPartialResults = true
+                var partials = 0
+                let task = rec.recognitionTask(with: req) { result, error in
+                    DispatchQueue.main.async {
+                        if let result {
+                            partials += 1
+                            m.heard(ScriptParser.transcriptKeys(result.bestTranscription.formattedString))
+                            report["transcript"] = result.bestTranscription.formattedString
+                        }
+                        if error != nil || result?.isFinal == true {
+                            report["result"] = error == nil ? "ok" : "error: \(error!.localizedDescription)"
+                            report["partialResults"] = partials
+                            report["tokenReached"] = m.currentToken
+                            report["nextWord"] = m.currentToken < m.tokens.count ? m.tokens[m.currentToken].text : "(end)"
+                            finish()
+                        }
+                    }
+                }
+                keep.append(rec); keep.append(task)
+            }
+        }
+    }
+    static let script = """
+    Good morning everyone, and thank you for joining. Today I want to walk through three things: where the project stands, what we learned last month, and what happens next.
+
+    First, the schedule. We are two weeks ahead on design and one week behind on testing. The testing delay comes from a supplier, not from our own team, and we expect to recover it by the end of the quarter.
+
+    Second, what we learned. Small weekly reviews caught problems much earlier than the monthly ones did, so we are keeping them.
+    """
+
+    static func run(_ app: AppDelegate) {
+        guard let dir else { return }
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let m = app.model
+        m.script = script
+        m.rebuild(resetPosition: true)
+        var report: [String: Any] = [:]
+        var shots = 0
+        func snap(_ name: String) {
+            guard let v = app.panelForTest?.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+            v.cacheDisplay(in: v.bounds, to: rep)
+            if let png = rep.representation(using: .png, properties: [:]) {
+                try? png.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name + ".png")); shots += 1
+            }
+        }
+        func at(_ t: Double, _ f: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + t, execute: f) }
+        func stats(_ stamps: [Double]) -> [String: Any] {
+            let d = zip(stamps.dropFirst(), stamps).map { $0 - $1 }.sorted()
+            guard d.count > 10 else { return ["frames": d.count] }
+            let median = d[d.count / 2]
+            return ["frames": d.count, "medianMs": (median * 1e5).rounded() / 100, "p99Ms": (d[Int(Double(d.count) * 0.99)] * 1e5).rounded() / 100,
+                    "maxMs": ((d.last ?? 0) * 1e5).rounded() / 100, "lateFrames": d.filter { $0 > median * 1.5 }.count]
+        }
+
+        at(0.4) {
+            app.toggle()
+            recording = true
+            for i in 0..<14 { at(0.02 + Double(i) * 0.06) { snap(String(format: "open-%02d", i)) } }
+        }
+        at(1.6) {
+            let s = NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main
+            let mt = app.metricsForTest
+            report["screen"] = "\(s?.frame ?? .zero) safeTop=\(s?.safeAreaInsets.top ?? -1) scale=\(s?.backingScaleFactor ?? 0) maxFPS=\(s?.maximumFramesPerSecond ?? 0)"
+            report["metrics"] = "notch \(mt.notchW)x\(mt.notchH) body \(mt.bodyW)x\(mt.bodyH)"
+            report["panel"] = "\(app.panelForTest?.frame ?? .zero) visible=\(app.panelForTest?.isVisible ?? false) sharing=\(app.panelForTest?.sharingType.rawValue ?? 99)"
+            report["openAnimation"] = stats(app.frameIntervals); app.frameIntervals = []
+            report["lines"] = m.lines.count
+        }
+        at(4.0) { snap("scroll-a"); report["scrollYAt4s"] = Double(m.scrollY) }
+        at(5.0) { report["scrolling"] = stats(app.frameIntervals); app.frameIntervals = []; m.paused = true }
+        at(5.8) { snap("paused"); report["scrollYPaused1"] = Double(m.scrollY) }
+        at(6.4) { report["scrollYPaused2"] = Double(m.scrollY); m.paused = false }
+        // simulated speech: what the recogniser would hand over, with a misheard word and a skipped word
+        at(7.0) {
+            m.restart(); m.voiceState = .following; m.rawLevel = 0.7
+            let spoken = "good morning everyone and thank you for joining today i want to talk through three things where the project stands what we learned last month and what happens next first the schedule we are two weeks ahead on design".split(separator: " ").map(String.init)
+            for i in 0..<spoken.count {
+                at(Double(i) * 0.09) {
+                    m.heard(Array(spoken[0...i]))
+                    if i == 14 { snap("voice-mid") }
+                    if i == spoken.count - 1 {
+                        report["voiceTokenReached"] = m.currentToken
+                        report["voiceTokenExpected"] = spoken.count      // one misheard word ("talk" for "walk"), same count
+                        report["voiceNextWord"] = m.currentToken < m.tokens.count ? m.tokens[m.currentToken].text : "(end)"
+                    }
+                }
+            }
+        }
+        at(11.4) { snap("voice-end"); report["voiceFollow"] = stats(app.frameIntervals); app.frameIntervals = []; m.rawLevel = 0 }
+        at(11.8) {
+            let t0 = CACurrentMediaTime()
+            app.toggle()
+            report["hideCallMs"] = ((CACurrentMediaTime() - t0) * 1e5).rounded() / 100
+            for i in 0..<8 { at(0.02 + Double(i) * 0.06) { snap(String(format: "close-%02d", i)) } }
+        }
+        at(12.9) {
+            report["closeAnimation"] = stats(app.frameIntervals)
+            report["panelVisibleAfterHide"] = app.panelForTest?.isVisible ?? false
+            report["shots"] = shots
+            if let data = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]) {
+                try? data.write(to: URL(fileURLWithPath: dir).appendingPathComponent("report.json"))
+            }
+            NSApp.terminate(nil)
+        }
     }
 }
