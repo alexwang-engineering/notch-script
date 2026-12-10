@@ -171,6 +171,8 @@ struct MainView: View {
             }
         }
         .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
+        .background(BehindWindowBlur(material: .sidebar).ignoresSafeArea())
         .searchable(text: $ui.query, placement: .sidebar, prompt: "Search")
         .safeAreaInset(edge: .bottom, spacing: 0) {
             HStack {
@@ -256,6 +258,7 @@ struct MainView: View {
                     Text("Compact").tag(0); Text("Regular").tag(1); Text("Wide").tag(2)
                 }
                 .pickerStyle(.segmented)
+                Toggle("Liquid Glass", isOn: $model.glass)
                 Toggle("Colour wave", isOn: $model.border)
             }
         }
@@ -289,6 +292,10 @@ struct SettingsView: View {
     var body: some View {
         TabView {
             Form {
+                Section("Look") {
+                    Toggle("Liquid Glass prompter", isOn: $model.glass)
+                    Toggle("Progress widget while presenting", isOn: $model.widget)
+                }
                 Section {
                     Toggle("Hide the prompter from screen sharing", isOn: $model.ghost)
                 } footer: {
@@ -356,7 +363,22 @@ final class EditorController: NSObject {
             window = w
         }
         NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
+        guard let w = window else { return }
+        if w.isVisible || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || SelfTest.dir != nil {
+            w.makeKeyAndOrderFront(nil); return
+        }
+        // opening: the window rises out of a slightly smaller, transparent version of itself
+        let end = w.frame
+        let start = end.insetBy(dx: end.width * 0.03, dy: end.height * 0.03).offsetBy(dx: 0, dy: -8)
+        w.alphaValue = 0
+        w.setFrame(start, display: false)
+        w.makeKeyAndOrderFront(nil)
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.32
+            ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.25, 1)
+            w.animator().alphaValue = 1
+            w.animator().setFrame(end, display: true)
+        }
     }
 
     func showSettings() {
@@ -390,6 +412,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var panelForTest: NSPanel? { panel }
     var metricsForTest: StageMetrics { metrics }
     private var panel: NotchPanel?
+    private lazy var widgetPanel = WidgetPanel(model: model)
     private var metrics = StageMetrics(notchW: 180, notchH: 0, bodyW: 460, bodyH: 110)
     private var statusItem: NSStatusItem!
     private lazy var library: ScriptLibrary = {
@@ -429,6 +452,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // settings changed from the window or a menu take effect straight away
         model.$ghost.dropFirst().receive(on: RunLoop.main).sink { [weak self] on in
             self?.panel?.sharingType = on ? .none : .readOnly
+            self?.widgetPanel.setGhost(on)
+        }.store(in: &bag)
+        model.$widget.dropFirst().receive(on: RunLoop.main).sink { [weak self] on in
+            guard let self, self.model.shown else { return }
+            if on, let screen = self.targetScreen() { self.widgetPanel.place(on: screen, ghost: self.model.ghost) } else { self.widgetPanel.retire() }
         }.store(in: &bag)
         model.$voiceFollow.dropFirst().receive(on: RunLoop.main).sink { [weak self] on in
             guard let self, self.model.shown else { return }
@@ -642,6 +670,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.elapsed = 0
         model.elapsedSeconds = 0
         relayout()
+        if model.widget, let screen = targetScreen() { widgetPanel.place(on: screen, ghost: model.ghost && SelfTest.dir == nil) }
         guard let panel else { return }
         panel.orderFrontRegardless()
         panel.displayIfNeeded()
@@ -667,6 +696,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func hide() {
         model.shown = false
+        widgetPanel.retire()
         model.hovering = false
         panel?.ignoresMouseEvents = true
         voice.stop()

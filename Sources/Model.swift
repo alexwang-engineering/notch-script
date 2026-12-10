@@ -174,6 +174,8 @@ final class Prompter: ObservableObject {
     var onClose: (() -> Void)?
     var onSettings: (() -> Void)?
     /// Rough speaking time of the whole script, at a common presentation pace of 150 words a minute.
+    /// how far through the script the reading line is, 0…1
+    var progress: Double { maxScroll > 0 ? Double(min(max(scrollY / maxScroll, 0), 1)) : 0 }
     var estimatedSeconds: Int { Int((Double(tokens.count) / 150 * 60).rounded()) }
     private var unitPos = 0
     private var lastSpoke: TimeInterval = 0
@@ -187,6 +189,10 @@ final class Prompter: ObservableObject {
     @Published var voiceFollow: Bool { didSet { d.set(voiceFollow, forKey: "voiceFollow") } }
     @Published var ghost: Bool { didSet { d.set(ghost, forKey: "ghost") } }
     @Published var border: Bool { didSet { d.set(border, forKey: "border") } }
+    /// the open prompter settles into Liquid Glass instead of solid black
+    @Published var glass: Bool { didSet { d.set(glass, forKey: "glass") } }
+    /// a small glass panel with reading progress while the prompter is open
+    @Published var widget: Bool { didSet { d.set(widget, forKey: "widget") } }
     @Published var fontStyle: Int { didSet { d.set(fontStyle, forKey: "fontStyle"); rebuild(resetPosition: false) } }   // 0 serif, 1 sans, 2 mono
 
     private let d: UserDefaults
@@ -195,7 +201,7 @@ final class Prompter: ObservableObject {
     init(loadFromDisk: Bool = true, defaults: UserDefaults = .standard) {
         d = defaults
         persist = loadFromDisk
-        d.register(defaults: ["fontSize": 24.0, "speed": 20.0, "sizePreset": 1, "voiceFollow": false, "ghost": true, "border": true, "fontStyle": 0])
+        d.register(defaults: ["fontSize": 24.0, "speed": 20.0, "sizePreset": 1, "voiceFollow": false, "ghost": true, "border": true, "fontStyle": 0, "glass": true, "widget": true])
         fontStyle = d.integer(forKey: "fontStyle")
         fontSize = CGFloat(d.double(forKey: "fontSize"))
         speed = d.double(forKey: "speed")
@@ -203,6 +209,8 @@ final class Prompter: ObservableObject {
         voiceFollow = d.bool(forKey: "voiceFollow")
         ghost = d.bool(forKey: "ghost")
         border = d.bool(forKey: "border")
+        glass = d.bool(forKey: "glass")
+        widget = d.bool(forKey: "widget")
         if loadFromDisk, let s = try? String(contentsOf: Self.scriptURL, encoding: .utf8) { script = s }
         rebuild(resetPosition: true)
     }

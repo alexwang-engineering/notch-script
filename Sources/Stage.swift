@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 struct StageMetrics: Equatable {
     var notchW: CGFloat
@@ -315,6 +316,35 @@ struct LiquidInk: View {
     }
 }
 
+/// The finished outline as a Shape, for the glass plate.
+struct OutlineShape: Shape {
+    var m: StageMetrics
+    func path(in r: CGRect) -> Path { prompterOutline(cx: r.midX, width: m.bodyW, bottom: m.totalH) }
+}
+
+/// What shows the desktop behind a window, blurred: used before macOS 26, where Liquid Glass isn't available.
+struct BehindWindowBlur: NSViewRepresentable {
+    var material: NSVisualEffectView.Material = .hudWindow
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let v = NSVisualEffectView()
+        v.material = material; v.blendingMode = .behindWindow; v.state = .active
+        return v
+    }
+    func updateNSView(_ v: NSVisualEffectView, context: Context) { v.material = material }
+}
+
+extension View {
+    /// Liquid Glass in the given shape (macOS 26+), tinted dark so white text stays easy to read;
+    /// a blurred view of the desktop before that.
+    @ViewBuilder func darkGlass<S: Shape>(in shape: S, tint: Double = 0.42) -> some View {
+        if #available(macOS 26.0, *) {
+            self.glassEffect(.regular.tint(Color.black.opacity(tint)), in: shape)
+        } else {
+            self.background(BehindWindowBlur().clipShape(shape))
+        }
+    }
+}
+
 /// The ribbon of colour lying along the floor of the prompter. Quiet, it is a faint line with a gentle hump;
 /// with the voice, the hump lifts and the light spreads into the black above it.
 struct ColourWave: View {
@@ -483,9 +513,19 @@ struct NotchStage: View, Animatable {
         let areaH = m.bodyH - 4 - 26
         let liquid = PrompterLiquid(f: F, closing: closing, m: m)
         let cx = m.panelSize.width / 2
+        // with glass on, the black liquid hands over to Liquid Glass once it has settled, and takes back over
+        // before it drains away again, so the pour and the drain keep their shape
+        let glassAmt: CGFloat = !model.glass ? 0 : (closing ? 1 - clamp01(F / 4) : smooth((F - 40) / 9))
         ZStack(alignment: .top) {
+            if glassAmt > 0.001 {
+                Color.clear
+                    .frame(width: m.panelSize.width, height: m.panelSize.height)
+                    .darkGlass(in: OutlineShape(m: m), tint: 0.34)
+                    .opacity(Double(glassAmt))
+            }
             LiquidInk(shape: liquid, size: m.panelSize, color: Color(red: 0.016, green: 0.018, blue: 0.028))
-                .shadow(color: .black.opacity(0.45 * Double(finish)), radius: 14, y: 5)
+                .opacity(Double(1 - glassAmt))
+                .shadow(color: .black.opacity(0.45 * Double(finish) * Double(1 - glassAmt)), radius: 14, y: 5)
             // a faint cool light in the upper left and a warm one low on the right
             ZStack {
                 RadialGradient(colors: [Color(red: 0.10, green: 0.42, blue: 0.48).opacity(0.22), .clear],
