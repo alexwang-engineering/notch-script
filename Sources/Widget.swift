@@ -65,12 +65,16 @@ struct ProgressWidget: View {
                     .rotationEffect(.degrees(-90))
                     .animation(.easeOut(duration: 0.25), value: value)
                 Image(systemName: symbol)
+                    .contentTransition(.symbolEffect(.replace))
+                    .animation(Motion.ui(.smooth(duration: 0.3)), value: symbol)
                     .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(.white.opacity(0.92))
             }
             .frame(width: 52, height: 52)
             VStack(spacing: 0) {
                 Text(label).font(.system(size: 13, weight: .semibold)).monospacedDigit().foregroundStyle(.white.opacity(0.92))
+                    .contentTransition(.numericText())
+                    .animation(Motion.ui(.smooth(duration: 0.35)), value: label)
                 Text(caption).font(.system(size: 10)).monospacedDigit().foregroundStyle(.white.opacity(0.55))
             }
             .lineLimit(1)

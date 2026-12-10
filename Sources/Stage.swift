@@ -23,6 +23,11 @@ private func easeIn(_ x: CGFloat) -> CGFloat { let t = clamp01(x); return t * t 
 /// top of the screen, with the notch's lower edge at 34 and the prompter's floor at 170. They are scaled to
 /// the actual notch and prompter size when drawn.
 enum Motion {
+    /// An interface animation, or none when the person has asked macOS to reduce motion.
+    static func ui(_ a: Animation) -> Animation? {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : a
+    }
+
     static let fps: Double = 60
     /// opening: frame where the words start / are fully in; controls start / are fully in
     static let wordsIn = (32.0, 43.0), controlsIn = (49.0, 55.0)
@@ -475,13 +480,25 @@ struct TopBar: View {
                     .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
                     .foregroundStyle(Color.white.opacity(0.46))
                     .lineLimit(1)
+                    .contentTransition(.numericText(countsDown: model.targetMinutes > 0))
             }
             .padding(.horizontal, 7).padding(.vertical, 2.5)
             .background(Capsule().fill(Color.white.opacity(0.07)))
             .fixedSize()
             .position(x: left + 37 + pillWidth / 2, y: y)
-            icon(model.paused ? "play.fill" : "pause.fill", size: 8.5) { model.paused.toggle() }
-                .position(x: right - 107, y: y)
+            .animation(Motion.ui(.smooth(duration: 0.35)), value: pillText)
+            .animation(Motion.ui(.easeInOut(duration: 0.3)), value: model.paused)
+            Button { model.paused.toggle() } label: {
+                Image(systemName: model.paused ? "play.fill" : "pause.fill")
+                    .font(.system(size: 8.5, weight: .semibold))
+                    .foregroundStyle(Self.grey)
+                    .contentTransition(.symbolEffect(.replace))
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .animation(Motion.ui(.smooth(duration: 0.25)), value: model.paused)
+            .position(x: right - 107, y: y)
             icon("gearshape.fill", size: 11) { model.onSettings?() }
                 .position(x: right - 61, y: y)
             icon("xmark", size: 10) { model.onClose?() }
@@ -503,9 +520,11 @@ struct NotchStage: View, Animatable {
     var metrics: StageMetrics
     @ObservedObject var model: Prompter
 
-    var animatableData: CGFloat {
-        get { p }
-        set { p = newValue }
+    /// the opening progress and the prompter's size all animate, so a change of width, lines or text size
+    /// while it is open reshapes the liquid smoothly instead of jumping
+    var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> {
+        get { AnimatablePair(p, AnimatablePair(metrics.bodyW, metrics.bodyH)) }
+        set { p = newValue.first; metrics.bodyW = newValue.second.first; metrics.bodyH = newValue.second.second }
     }
 
     static let accent = Color(red: 0.49, green: 0.96, blue: 0.82)
@@ -564,6 +583,7 @@ struct NotchStage: View, Animatable {
                 ZStack {
                     if model.captions {
                         captionArea(height: areaH)
+                            .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 8)), removal: .opacity))
                     } else if model.lines.isEmpty {
                         Text("No script yet. Add one in the NotchScript window.")
                             .font(.system(size: 13, weight: .medium))
@@ -574,8 +594,10 @@ struct NotchStage: View, Animatable {
                             .mask(LinearGradient(stops: [.init(color: .clear, location: 0.0), .init(color: .black, location: 0.05),
                                                          .init(color: .black, location: 0.93), .init(color: .clear, location: 1.0)],
                                                  startPoint: .top, endPoint: .bottom))
+                            .transition(.opacity)
                     }
                 }
+                .animation(Motion.ui(.smooth(duration: 0.35)), value: model.captions)
                 .frame(width: m.bodyW, height: areaH)
                 .opacity(Double(words))
             }
@@ -591,6 +613,8 @@ struct NotchStage: View, Animatable {
         // The first three lines fill the prompter at the start and the last three at the end:
         // the text only starts to move once the reading line has reached the middle row.
         let k = CGFloat(Int((model.visibleLines - 1) / 2))          // lines shown above the reading line
+        // with an even number of lines the reading line sits half a line low, so every line shown is whole
+        let evenShift: CGFloat = Int(model.visibleLines) % 2 == 0 ? lh / 2 : 0
         let upper = max(k * lh, model.maxScroll - k * lh)
         let shownY = model.lines.count >= Int(model.visibleLines) ? min(max(model.scrollY, k * lh), upper) : model.maxScroll / 2
         let centre = shownY / lh
@@ -604,12 +628,18 @@ struct NotchStage: View, Animatable {
                     .lineLimit(1)
                     .fixedSize()
                     .frame(width: model.textWidth, height: lh, alignment: model.rtl ? .trailing : .leading)
-                    .offset(y: H / 2 - lh / 2 + CGFloat(i) * lh - shownY)
+                    .offset(y: H / 2 - lh / 2 + evenShift + CGFloat(i) * lh - shownY)
             }
         }
         .environment(\.layoutDirection, model.rtl ? .rightToLeft : .leftToRight)
+        .contentTransition(.interpolate)
+        .animation(Motion.ui(.easeOut(duration: 0.18)), value: model.currentToken)
+        .animation(Motion.ui(.smooth(duration: 0.35)), value: model.textColor)
+        .animation(Motion.ui(.smooth(duration: 0.4)), value: model.memorize)
+        .animation(Motion.ui(.smooth(duration: 0.3)), value: model.fontStyle)
         .frame(width: model.textWidth, height: H, alignment: .topLeading)
-        .clipped()
+        // clip top and bottom only: while the prompter springs to a new width the text is never cut at the sides
+        .mask(Rectangle().frame(width: model.textWidth + 240, height: H))
     }
 
     /// Live captions of what the Mac is playing, newest words at the bottom.
@@ -675,18 +705,29 @@ struct NotchStage: View, Animatable {
 /// Feeds the model into the animatable stage and runs the open/close clock.
 struct PrompterRoot: View {
     @ObservedObject var model: Prompter
-    var metrics: StageMetrics
+    var notchW: CGFloat
+    var notchH: CGFloat
     var reduceMotion: Bool
 
+    /// The size follows the settings live; the panel window is kept at least this big by the app.
+    var metrics: StageMetrics {
+        StageMetrics(notchW: notchW, notchH: notchH, bodyW: max(model.bodyWidth, notchW + 80), bodyH: model.bodyHeight)
+    }
+
     var body: some View {
-        if reduceMotion {
-            NotchStage(p: 1, metrics: metrics, model: model)
-                .opacity(model.shown ? 1 : 0)
-                .animation(.easeInOut(duration: 0.2), value: model.shown)
-        } else {
-            // linear in time: the easing of each stage lives in the shapes themselves
-            NotchStage(p: model.shown ? 1 : 0, closing: !model.shown, metrics: metrics, model: model)
-                .animation(model.instantCut ? nil : .linear(duration: model.shown ? Motion.openDuration : Motion.closeDuration), value: model.shown)
+        let m = metrics
+        Group {
+            if reduceMotion {
+                NotchStage(p: 1, metrics: m, model: model)
+                    .opacity(model.shown ? 1 : 0)
+                    .animation(.easeInOut(duration: 0.2), value: model.shown)
+            } else {
+                // linear in time: the easing of each stage lives in the shapes themselves
+                NotchStage(p: model.shown ? 1 : 0, closing: !model.shown, metrics: m, model: model)
+                    .animation(model.instantCut ? nil : .linear(duration: model.shown ? Motion.openDuration : Motion.closeDuration), value: model.shown)
+                    .animation(.spring(response: 0.5, dampingFraction: 0.86), value: m)
+            }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }

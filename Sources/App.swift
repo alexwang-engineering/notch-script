@@ -137,7 +137,9 @@ struct MainView: View {
                 Button(action: toggle) {
                     Label(model.shown ? "Hide Prompter" : "Start Prompter",
                           systemImage: model.shown ? "stop.fill" : "play.fill")
+                        .contentTransition(.symbolEffect(.replace))
                 }
+                .animation(Motion.ui(.smooth(duration: 0.25)), value: model.shown)
                 .help(model.shown ? "Hide the prompter" : "Show the prompter at the notch")
                 .glassButton(prominent: true)
                 .disabled(model.tokens.isEmpty && !model.shown)
@@ -196,6 +198,8 @@ struct MainView: View {
                 }
             }
         }
+        .animation(Motion.ui(.smooth(duration: 0.3)), value: library.docs.map(\.id))
+        .animation(Motion.ui(.smooth(duration: 0.3)), value: library.folders)
         .listStyle(.sidebar)
         .scrollContentBackground(.hidden)
         .background(BehindWindowBlur(material: .sidebar).ignoresSafeArea())
@@ -260,6 +264,8 @@ struct MainView: View {
             } else {
                 ZStack(alignment: .topLeading) {
                     TextEditor(text: $model.script)
+                        .id(library.selected)
+                        .transition(.opacity.combined(with: .offset(y: 6)))
                         .font(.body)
                         .lineSpacing(4)
                         .scrollContentBackground(.hidden)
@@ -273,8 +279,10 @@ struct MainView: View {
                     }
                 }
                 .background(Color(nsColor: .textBackgroundColor))
+                .animation(Motion.ui(.smooth(duration: 0.28)), value: library.selected)
             }
         }
+        .animation(Motion.ui(.smooth(duration: 0.3)), value: library.docs.isEmpty)
     }
 
     private var summary: String {
@@ -322,6 +330,8 @@ struct MainView: View {
                                 Circle().fill(Color(nsColor: Prompter.textColors[i].1))
                                     .frame(width: 16, height: 16)
                                     .overlay(Circle().strokeBorder(Color.primary.opacity(model.textColor == i ? 0.9 : 0.15), lineWidth: model.textColor == i ? 2 : 1))
+                                    .scaleEffect(model.textColor == i ? 1.12 : 1)
+                                    .animation(Motion.ui(.spring(response: 0.3, dampingFraction: 0.6)), value: model.textColor)
                             }
                             .buttonStyle(.plain)
                             .help(Prompter.textColors[i].0)
@@ -367,6 +377,8 @@ struct MainView: View {
         }
         .formStyle(.grouped)
         .controlSize(.small)
+        .animation(Motion.ui(.smooth(duration: 0.3)), value: model.captions)
+        .animation(Motion.ui(.smooth(duration: 0.3)), value: model.targetMinutes > 0)
     }
 
     /// A live miniature of the prompter, drawn by the same view that draws the real one.
@@ -381,6 +393,7 @@ struct MainView: View {
         }
         .frame(height: m.panelSize.height * scale + 8)
         .frame(maxWidth: .infinity)
+        .animation(Motion.ui(.spring(response: 0.5, dampingFraction: 0.86)), value: m)
         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
@@ -416,7 +429,7 @@ struct PolishSheet: View {
                 }
                 .frame(height: 260)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(nsColor: .textBackgroundColor)))
-                if ui.polishing { ProgressView(value: ui.polishProgress) }
+                if ui.polishing { ProgressView(value: ui.polishProgress).transition(.opacity) }
                 if let err = ui.polishError { Text(err).font(.callout).foregroundStyle(.red) }
                 Text(ui.polished == nil ? "Runs on this Mac. Names, facts and numbers are kept."
                                         : "Replacing keeps your original as a separate script.")
@@ -445,6 +458,8 @@ struct PolishSheet: View {
         }
         .padding(20)
         .frame(width: 520)
+        .animation(Motion.ui(.smooth(duration: 0.3)), value: ui.polishing)
+        .animation(Motion.ui(.smooth(duration: 0.35)), value: ui.polished)
     }
 
     private func run() {
@@ -666,6 +681,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let captionEngine = CaptionEngine()
     private var bodyRectOnScreen = NSRect.zero
     private var hostedMetrics: StageMetrics?
+    private var shrinkWork: DispatchWorkItem?
     private var bag = Set<AnyCancellable>()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -723,8 +739,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard e.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return e }
             switch Int(e.keyCode) {
             case kVK_Space: self.model.paused.toggle(); self.model.markActivity(); return nil
-            case kVK_UpArrow: self.model.nudge(by: -self.model.lineHeight); return nil
-            case kVK_DownArrow: self.model.nudge(by: self.model.lineHeight); return nil
+            case kVK_UpArrow: self.model.glide(by: -self.model.lineHeight); return nil
+            case kVK_DownArrow: self.model.glide(by: self.model.lineHeight); return nil
             case kVK_LeftArrow: self.model.jumpSection(-1); return nil
             case kVK_RightArrow: self.model.jumpSection(1); return nil
             case kVK_Escape: self.hide(); return nil
@@ -972,16 +988,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         guard let panel else { return }
         panel.sharingType = model.ghost && SelfTest.dir == nil ? .none : .readOnly   // a self-test run may be screen-recorded
-        let root = PrompterRoot(model: model, metrics: metrics, reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
-        // keep the same hosting view unless the geometry really changed, so the open animation always has a rendered start state
-        if hostedMetrics != metrics || panel.contentView == nil {
-            panel.contentView = FirstClickHostingView(rootView: root)
-            hostedMetrics = metrics
+        // one hosting view for as long as the notch is the same: size changes then animate inside it,
+        // and the open animation always has a rendered start state
+        if hostedMetrics?.notchW != metrics.notchW || hostedMetrics?.notchH != metrics.notchH || panel.contentView == nil {
+            let root = PrompterRoot(model: model, notchW: metrics.notchW, notchH: metrics.notchH,
+                                    reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+            let host = FirstClickHostingView(rootView: root)
+            host.sizingOptions = []
+            panel.contentView = host
         }
+        hostedMetrics = metrics
         panel.ignoresMouseEvents = true
         bodyRectOnScreen = NSRect(x: screen.frame.midX - metrics.bodyW / 2, y: screen.frame.maxY - metrics.totalH,
                                   width: metrics.bodyW, height: metrics.totalH)
-        panel.setFrame(frame, display: true)
+        // Growing: make the window big enough first, then the liquid springs out to fill it.
+        // Shrinking: let the liquid spring in first, then trim the window.
+        shrinkWork?.cancel()
+        let current = panel.frame
+        if !panel.isVisible || (frame.width >= current.width && frame.height >= current.height) {
+            panel.setFrame(frame, display: true)
+        } else {
+            let grown = NSRect(x: screen.frame.midX - max(frame.width, current.width) / 2,
+                               y: screen.frame.maxY - max(frame.height, current.height),
+                               width: max(frame.width, current.width), height: max(frame.height, current.height))
+            panel.setFrame(grown, display: true)
+            let work = DispatchWorkItem { [weak panel] in panel?.setFrame(frame, display: true) }
+            shrinkWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7, execute: work)
+        }
     }
 
     func toggle() { model.shown ? hide() : show() }
@@ -1206,9 +1240,10 @@ enum SelfTest {
         m.script = "One two three four.\n\nFive six seven eight.\n\nNine ten eleven twelve."
         m.rebuild(resetPosition: true)
         r["sections"] = m.sectionStarts.count
-        m.jumpSection(1); let l1 = m.centreLine
-        m.jumpSection(1); let l2 = m.centreLine
-        m.jumpSection(-1); let l3 = m.centreLine
+        func line() -> Int { Int((m.scrollDestination / m.lineHeight).rounded()) }
+        m.jumpSection(1); let l1 = line()
+        m.jumpSection(1); let l2 = line()
+        m.jumpSection(-1); let l3 = line()
         r["sectionJumps"] = "\(l1),\(l2),\(l3)"
         // memorise: roughly a quarter / half / three quarters of 400 words hidden
         var shares: [Int] = []
@@ -1320,13 +1355,38 @@ enum SelfTest {
             report["restartReplay"] = stats(app.frameIntervals); app.frameIntervals = []
             report["restartPanelVisible"] = app.panelForTest?.isVisible ?? false
         }
-        at(12.8) {
+        // resize while open: the liquid should spring to the new size without a dropped frame
+        at(12.65) {
+            m.voiceFollow = false; m.paused = true
+            m.widthPt = 560; m.lineCount = 4
+            snap("resize-start")
+            at(0.25) { snap("resize-mid") }
+        }
+        at(13.45) {
+            report["resizeAnimation"] = stats(app.frameIntervals); app.frameIntervals = []
+            report["resizePanel"] = app.panelForTest.map { "\(Int($0.frame.width))x\(Int($0.frame.height))" } ?? "-"
+            snap("resize-end")
+            // glide to the next section: the text should travel there over several frames, not jump
+            let y0 = m.scrollY
+            m.jumpSection(1)
+            at(0.05) { report["glideEarly"] = Double(m.scrollY - y0) }
+            at(0.6) { report["glideDone"] = Double(m.scrollY - y0); report["glideTarget"] = Double(m.lineHeight) * Double(m.sectionStarts.dropFirst().first ?? 0) - Double(y0) }
+        }
+        at(14.2) {
+            report["glideAnimation"] = stats(app.frameIntervals); app.frameIntervals = []
+            m.widthPt = 446; m.lineCount = 3
+        }
+        at(15.0) {
+            report["shrinkAnimation"] = stats(app.frameIntervals); app.frameIntervals = []
+            report["shrinkPanel"] = app.panelForTest.map { "\(Int($0.frame.width))x\(Int($0.frame.height))" } ?? "-"
+        }
+        at(15.2) {
             let t0 = CACurrentMediaTime()
             app.toggle()
             report["hideCallMs"] = ((CACurrentMediaTime() - t0) * 1e5).rounded() / 100
             for i in 0..<8 { at(0.02 + Double(i) * 0.06) { snap(String(format: "close-%02d", i)) } }
         }
-        at(13.9) {
+        at(16.3) {
             report["closeAnimation"] = stats(app.frameIntervals)
             report["panelVisibleAfterHide"] = app.panelForTest?.isVisible ?? false
             report["shots"] = shots

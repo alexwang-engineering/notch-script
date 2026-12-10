@@ -354,7 +354,8 @@ final class Prompter: ObservableObject {
     /// Jump to the start of the previous or next section. Going back from inside a section goes to its start first.
     func jumpSection(_ dir: Int) {
         guard !sectionStarts.isEmpty else { return }
-        let here = centreLine
+        // count from where a glide already under way will end, so quick repeated presses keep moving on
+        let here = Int((scrollDestination / max(lineHeight, 1)).rounded())
         let target: Int?
         if dir > 0 {
             target = sectionStarts.first { $0 > here }
@@ -363,9 +364,9 @@ final class Prompter: ObservableObject {
             target = before.last ?? sectionStarts.first
         }
         guard let line = target else { return }
-        nudge(by: CGFloat(line) * lineHeight - scrollY)
+        glideTarget = nil
+        glide(by: CGFloat(line) * lineHeight - scrollY)
         velocity = 0; followVelocity = 0
-        markActivity()
     }
 
     /// whether a word is hidden for memorising practice (the same words stay hidden every time)
@@ -381,7 +382,7 @@ final class Prompter: ObservableObject {
     var centreLine: Int { Int((scrollY / max(lineHeight, 1)).rounded()) }
     var wordTracking: Bool { voiceState == .following }
 
-    func restart() { markActivity(); scrollY = 0; currentToken = 0; unitPos = 0; paused = false; velocity = 0; followVelocity = 0 }
+    func restart() { markActivity(); glideTarget = nil; glideVelocity = 0; scrollY = 0; currentToken = 0; unitPos = 0; paused = false; velocity = 0; followVelocity = 0 }
 
     /// Back to the start while the prompter is showing: it disappears in a single frame and pours in again
     /// from the notch with the full opening, the way CueNotch replays it.
@@ -398,8 +399,29 @@ final class Prompter: ObservableObject {
         }
     }
 
+    /// Where a key press or section jump is gliding to; the tick eases the text there.
+    private var glideTarget: CGFloat?
+    var scrollDestination: CGFloat { glideTarget ?? scrollY }
+    private var glideVelocity: Double = 0
+
+    /// Move by a line or to a section with an eased glide instead of a jump.
+    func glide(by points: CGFloat) {
+        markActivity()
+        let target = min(max((glideTarget ?? scrollY) + points, 0), maxScroll)
+        glideTarget = target
+        if wordTracking {
+            let line = min(max(Int((target / max(lineHeight, 1)).rounded()), 0), max(lines.count - 1, 0))
+            if line < lines.count {
+                let tok = lines[line].tokens.lowerBound
+                currentToken = min(tok, max(tokens.count - 1, 0))
+                unitPos = units.firstIndex { $0.token >= currentToken } ?? units.count
+            }
+        }
+    }
+
     func nudge(by points: CGFloat) {
         markActivity()
+        glideTarget = nil
         scrollY = min(max(scrollY + points, 0), maxScroll)
         if wordTracking, centreLine < lines.count {
             // a manual jump moves the listening position too
@@ -424,6 +446,20 @@ final class Prompter: ObservableObject {
         let eased = level + (rawLevel - level) * CGFloat(1 - exp(-dt * (rawLevel > level ? 22 : 9)))
         if abs(eased - level) > 0.002 { level = eased } else if rawLevel == 0 && level != 0 && level < 0.004 { level = 0 }
         guard shown, !lines.isEmpty else { return }
+        if let g = glideTarget {
+            // critically damped: quick to start, settles without overshoot
+            let k = 60.0, c = 2 * k.squareRoot()
+            let y0 = Double(scrollY)
+            glideVelocity += (k * (Double(g) - y0) - c * glideVelocity) * dt
+            let y1 = y0 + glideVelocity * dt
+            if abs(Double(g) - y1) < 0.25 && abs(glideVelocity) < 4 {
+                scrollY = g; glideTarget = nil; glideVelocity = 0
+            } else {
+                scrollY = CGFloat(min(max(y1, 0), Double(maxScroll)))
+            }
+            velocity = 0; followVelocity = 0
+            return
+        }
         var y = Double(scrollY)
         if voiceState == .following {
             // critically damped spring towards the line being spoken: no overshoot, no sudden start
