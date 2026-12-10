@@ -594,7 +594,7 @@ struct PrompterRoot: View {
         } else {
             // linear in time: the easing of each stage lives in the shapes themselves
             NotchStage(p: model.shown ? 1 : 0, closing: !model.shown, metrics: metrics, model: model)
-                .animation(.linear(duration: model.shown ? Motion.openDuration : Motion.closeDuration), value: model.shown)
+                .animation(model.instantCut ? nil : .linear(duration: model.shown ? Motion.openDuration : Motion.closeDuration), value: model.shown)
         }
     }
 }

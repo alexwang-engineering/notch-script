@@ -160,6 +160,8 @@ final class Prompter: ObservableObject {
     @Published var scrollY: CGFloat = 0
     @Published var currentToken = 0
     @Published var shown = false
+    /// true for the one frame in which the prompter vanishes without its closing animation (restart)
+    @Published var instantCut = false
     @Published var paused = false
     @Published var hovering = false
     @Published var level: CGFloat = 0        // eased every frame from rawLevel, so the glow moves fluidly
@@ -283,6 +285,21 @@ final class Prompter: ObservableObject {
     var wordTracking: Bool { voiceState == .following }
 
     func restart() { scrollY = 0; currentToken = 0; unitPos = 0; paused = false; velocity = 0; followVelocity = 0 }
+
+    /// Back to the start while the prompter is showing: it disappears in a single frame and pours in again
+    /// from the notch with the full opening, the way CueNotch replays it.
+    func restartWithReplay() {
+        restart()
+        guard shown else { return }
+        instantCut = true
+        shown = false
+        elapsed = 0; elapsedSeconds = 0
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            guard let self else { return }
+            self.instantCut = false
+            self.shown = true
+        }
+    }
 
     func nudge(by points: CGFloat) {
         scrollY = min(max(scrollY + points, 0), maxScroll)

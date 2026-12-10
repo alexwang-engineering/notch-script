@@ -505,7 +505,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func toggleAction() { toggle() }
     @objc private func editAction() { editor.show() }
-    @objc private func restartAction() { model.restart() }
+    @objc private func restartAction() { model.restartWithReplay() }
     @objc private func pauseAction() { model.paused.toggle() }
     @objc private func voiceAction() { model.voiceFollow.toggle() }
     @objc private func ghostAction() { model.ghost.toggle() }
@@ -591,7 +591,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 HotKeys.shared.register(key: kVK_UpArrow) { [weak self] in self?.fasterAction() },
                 HotKeys.shared.register(key: kVK_DownArrow) { [weak self] in self?.slowerAction() },
                 HotKeys.shared.register(key: kVK_ANSI_P) { [weak self] in self?.model.paused.toggle() },
-                HotKeys.shared.register(key: kVK_ANSI_R) { [weak self] in self?.model.restart() },
+                HotKeys.shared.register(key: kVK_ANSI_R) { [weak self] in self?.model.restartWithReplay() },
             ]
         }
     }
@@ -808,13 +808,23 @@ enum SelfTest {
             }
         }
         at(11.4) { snap("voice-end"); report["voiceFollow"] = stats(app.frameIntervals); app.frameIntervals = []; m.rawLevel = 0 }
-        at(11.8) {
+        // restart while showing: gone in one frame, then the full opening again
+        at(11.5) {
+            m.restartWithReplay()
+            report["restartCutShown"] = m.shown
+            at(0.12) { report["restartReopened"] = m.shown; report["restartScrollY"] = Double(m.scrollY) }
+        }
+        at(12.6) {
+            report["restartReplay"] = stats(app.frameIntervals); app.frameIntervals = []
+            report["restartPanelVisible"] = app.panelForTest?.isVisible ?? false
+        }
+        at(12.8) {
             let t0 = CACurrentMediaTime()
             app.toggle()
             report["hideCallMs"] = ((CACurrentMediaTime() - t0) * 1e5).rounded() / 100
             for i in 0..<8 { at(0.02 + Double(i) * 0.06) { snap(String(format: "close-%02d", i)) } }
         }
-        at(12.9) {
+        at(13.9) {
             report["closeAnimation"] = stats(app.frameIntervals)
             report["panelVisibleAfterHide"] = app.panelForTest?.isVisible ?? false
             report["shots"] = shots
