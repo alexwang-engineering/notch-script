@@ -11,5 +11,5 @@ if let i = args.firstIndex(of: "--render"), i + 2 < args.count {
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
-app.setActivationPolicy(.accessory)
+app.setActivationPolicy(SelfTest.dir != nil || SelfTest.speechArgs != nil ? .accessory : .regular)
 app.run()

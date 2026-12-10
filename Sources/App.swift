@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import SwiftUI
+import Combine
 import Speech
 
 // MARK: - Global shortcuts (Carbon hot keys need no Accessibility permission)
@@ -47,60 +48,111 @@ final class NotchPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-// MARK: - Script editor
+// MARK: - Main window: the script and the controls
 
-final class EditorController: NSObject, NSTextViewDelegate, NSWindowDelegate {
+struct MainView: View {
+    @ObservedObject var model: Prompter
+    var toggle: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack(alignment: .topLeading) {
+                TextEditor(text: $model.script)
+                    .font(.system(size: 15))
+                    .lineSpacing(3)
+                    .scrollContentBackground(.hidden)
+                    .padding(.horizontal, 14).padding(.vertical, 12)
+                if model.script.isEmpty {
+                    Text("Paste or type your script here")
+                        .font(.system(size: 15)).foregroundStyle(.tertiary)
+                        .padding(.horizontal, 19).padding(.vertical, 12)
+                        .allowsHitTesting(false)
+                }
+            }
+            .background(Color(nsColor: .textBackgroundColor))
+            Divider()
+            HStack(alignment: .center, spacing: 22) {
+                VStack(alignment: .leading, spacing: 7) {
+                    Toggle("Follow my voice", isOn: $model.voiceFollow)
+                    Toggle("Hide from screen sharing", isOn: $model.ghost)
+                    Toggle("Voice glow border", isOn: $model.border)
+                    Toggle("Monospaced font", isOn: $model.mono)
+                }
+                .toggleStyle(.checkbox)
+                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
+                    GridRow {
+                        Text("Speed")
+                        Slider(value: $model.speed, in: 3...90)
+                    }
+                    GridRow {
+                        Text("Text size")
+                        Slider(value: Binding(get: { model.fontSize }, set: { model.fontSize = $0.rounded() }), in: 12...44)
+                    }
+                    GridRow {
+                        Text("Width")
+                        Picker("", selection: $model.sizePreset) {
+                            Text("Compact").tag(0); Text("Regular").tag(1); Text("Wide").tag(2)
+                        }
+                        .pickerStyle(.segmented).labelsHidden()
+                    }
+                }
+                .frame(minWidth: 220)
+                VStack(spacing: 6) {
+                    Button(action: toggle) {
+                        Text(model.shown ? "Hide Prompter" : "Show Prompter").frame(minWidth: 110)
+                    }
+                    .buttonStyle(.borderedProminent).controlSize(.large)
+                    Text("⌃⌥Space from any app").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 18).padding(.vertical, 14)
+            Divider()
+            HStack {
+                Text(model.tokens.isEmpty ? "No script yet" : "\(model.tokens.count) word\(model.tokens.count == 1 ? "" : "s")")
+                Spacer()
+                Text("⌃⌥P pause · ⌃⌥R back to start · ⌃⌥↑↓ speed")
+            }
+            .font(.caption).foregroundStyle(.secondary)
+            .padding(.horizontal, 18).padding(.vertical, 7)
+        }
+        .frame(minWidth: 640, minHeight: 420)
+    }
+}
+
+final class EditorController: NSObject {
     private var window: NSWindow?
-    private var textView: NSTextView?
     private let model: Prompter
+    var toggle: () -> Void = {}
 
     init(model: Prompter) { self.model = model }
 
+    func snapshot(to path: String) {
+        guard let v = window?.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+        v.cacheDisplay(in: v.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+    }
+
     func show() {
-        if window == nil { build() }
-        textView?.string = model.script
-        updateTitle()
+        if window == nil {
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 520),
+                             styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
+            w.title = "NotchScript"
+            w.isReleasedWhenClosed = false
+            w.contentViewController = NSHostingController(rootView: MainView(model: model, toggle: { [weak self] in self?.toggle() }))
+            w.setContentSize(NSSize(width: 720, height: 520))
+            w.center()
+            w.setFrameAutosaveName("NotchScriptMain")
+            window = w
+        }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
-    }
-
-    private func build() {
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 480),
-                         styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
-        w.isReleasedWhenClosed = false
-        w.delegate = self
-        w.center()
-        let scroll = NSTextView.scrollableTextView()
-        scroll.frame = w.contentLayoutRect
-        scroll.autoresizingMask = [.width, .height]
-        let tv = scroll.documentView as! NSTextView
-        tv.font = NSFont.systemFont(ofSize: 15)
-        tv.textContainerInset = NSSize(width: 14, height: 14)
-        tv.isRichText = false
-        tv.allowsUndo = true
-        tv.isAutomaticQuoteSubstitutionEnabled = false
-        tv.isAutomaticDashSubstitutionEnabled = false
-        tv.delegate = self
-        w.contentView = scroll
-        window = w
-        textView = tv
-    }
-
-    func textDidChange(_ notification: Notification) {
-        model.script = textView?.string ?? ""
-        updateTitle()
-    }
-
-    private func updateTitle() {
-        let n = model.tokens.count
-        window?.title = n == 0 ? "Script" : "Script — \(n) word\(n == 1 ? "" : "s")"
     }
 }
 
 // MARK: - App
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
-    let model = Prompter(loadFromDisk: SelfTest.dir == nil && SelfTest.speechArgs == nil)
+    let model = Prompter(loadFromDisk: SelfTest.dir == nil && SelfTest.speechArgs == nil && !CommandLine.arguments.contains("--windowshot"))
     var frameIntervals: [Double] = []
     var panelForTest: NSPanel? { panel }
     var metricsForTest: StageMetrics { metrics }
@@ -114,6 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var readingKeys: [UInt32] = []
     private var scrollMonitor: Any?
     private var bodyRectOnScreen = NSRect.zero
+    private var bag = Set<AnyCancellable>()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -121,6 +174,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu
+        buildMainMenu()
+        if CommandLine.arguments.contains("--windowshot") { model.script = SelfTest.script }
+        editor.toggle = { [weak self] in self?.toggle() }
+
+        // settings changed from the window or a menu take effect straight away
+        model.$ghost.dropFirst().receive(on: RunLoop.main).sink { [weak self] on in
+            self?.panel?.sharingType = on ? .none : .readOnly
+        }.store(in: &bag)
+        model.$voiceFollow.dropFirst().receive(on: RunLoop.main).sink { [weak self] on in
+            guard let self, self.model.shown else { return }
+            if on { self.startVoice() } else { self.voice.stop() }
+        }.store(in: &bag)
+        Publishers.Merge3(model.$sizePreset.dropFirst().map { _ in () }, model.$fontSize.dropFirst().map { _ in () },
+                          model.$mono.dropFirst().map { _ in () })
+            .receive(on: RunLoop.main)
+            .sink { [weak self] in if self?.model.shown == true { self?.relayout() } }
+            .store(in: &bag)
 
         HotKeys.shared.register(key: kVK_Space) { [weak self] in self?.toggle() }
 
@@ -139,10 +209,67 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if SelfTest.dir != nil { SelfTest.run(self); return }
         if SelfTest.speechArgs != nil { SelfTest.runSpeech(self); return }
-        if model.script.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { editor.show() }
+        editor.show()
+        if let i = CommandLine.arguments.firstIndex(of: "--windowshot"), i + 1 < CommandLine.arguments.count {
+            let out = CommandLine.arguments[i + 1]
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+                self?.editor.snapshot(to: out)
+                NSApp.terminate(nil)
+            }
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { editor.show() }
+        return true
+    }
+
+    private var prompterMenu: NSMenu?
+
+    private func buildMainMenu() {
+        let main = NSMenu()
+        func submenu(_ title: String) -> NSMenu {
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            let m = NSMenu(title: title)
+            item.submenu = m
+            main.addItem(item)
+            return m
+        }
+        let app = submenu("NotchScript")
+        app.addItem(withTitle: "About NotchScript", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Hide NotchScript", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        let others = app.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        others.keyEquivalentModifierMask = [.command, .option]
+        app.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Quit NotchScript", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+
+        let edit = submenu("Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        let redo = edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+
+        let prompter = submenu("Prompter")
+        prompter.delegate = self
+        prompterMenu = prompter
+
+        let window = submenu("Window")
+        window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        window.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        window.addItem(.separator())
+        let script = window.addItem(withTitle: "Script", action: #selector(editAction), keyEquivalent: "0")
+        script.target = self
+        NSApp.windowsMenu = window
+        NSApp.mainMenu = main
+    }
 
     // MARK: menu
 
@@ -158,7 +285,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(item)
         }
         add(model.shown ? "Hide Prompter" : "Show Prompter", #selector(toggleAction), key: " ", mods: ctrlOpt)
-        add("Edit Script…", #selector(editAction))
+        if menu !== prompterMenu { add("Open NotchScript", #selector(editAction)) }
         add(model.paused ? "Resume" : "Pause", #selector(pauseAction), key: "p", mods: ctrlOpt)
         add("Back to Start", #selector(restartAction), key: "r", mods: ctrlOpt)
         menu.addItem(.separator())
@@ -180,26 +307,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         size.submenu = sub
         menu.addItem(size)
-        menu.addItem(.separator())
-        add("Quit NotchScript", #selector(quitAction), key: "q")
+        if menu !== prompterMenu {
+            menu.addItem(.separator())
+            add("Quit NotchScript", #selector(quitAction), key: "q")
+        }
     }
 
     @objc private func toggleAction() { toggle() }
     @objc private func editAction() { editor.show() }
     @objc private func restartAction() { model.restart() }
     @objc private func pauseAction() { model.paused.toggle() }
-    @objc private func voiceAction() {
-        model.voiceFollow.toggle()
-        if model.shown { model.voiceFollow ? startVoice() : voice.stop() }
-    }
-    @objc private func ghostAction() { model.ghost.toggle(); panel?.sharingType = model.ghost ? .none : .readOnly }
+    @objc private func voiceAction() { model.voiceFollow.toggle() }
+    @objc private func ghostAction() { model.ghost.toggle() }
     @objc private func borderAction() { model.border.toggle() }
     @objc private func fasterAction() { model.speed = min(model.speed + 3, 90) }
     @objc private func slowerAction() { model.speed = max(model.speed - 3, 3) }
-    @objc private func largerAction() { model.fontSize = min(model.fontSize + 2, 44); relayout() }
-    @objc private func smallerAction() { model.fontSize = max(model.fontSize - 2, 10); relayout() }
-    @objc private func sizeAction(_ sender: NSMenuItem) { model.sizePreset = sender.tag; relayout() }
-    @objc private func monoAction() { model.mono.toggle(); relayout() }
+    @objc private func largerAction() { model.fontSize = min(model.fontSize + 2, 44) }
+    @objc private func smallerAction() { model.fontSize = max(model.fontSize - 2, 12) }
+    @objc private func sizeAction(_ sender: NSMenuItem) { model.sizePreset = sender.tag }
+    @objc private func monoAction() { model.mono.toggle() }
     @objc private func quitAction() { NSApp.terminate(nil) }
     @objc private func screensChanged() { if model.shown { relayout() } }
 

@@ -125,7 +125,7 @@ struct NotchStage: View, Animatable {
                 Color.clear.frame(height: m.notchH + 8)
                 ZStack {
                     if model.lines.isEmpty {
-                        Text("No script yet. Choose Edit Script… from the menu bar icon.")
+                        Text("No script yet. Add one in the NotchScript window.")
                             .font(.system(size: 12, weight: .medium))
                             .foregroundColor(.white.opacity(0.5))
                             .multilineTextAlignment(.center)

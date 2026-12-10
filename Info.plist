@@ -7,10 +7,12 @@
   <key>CFBundleIdentifier</key><string>com.alexwang.notchscript</string>
   <key>CFBundleExecutable</key><string>NotchScript</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>CFBundleShortVersionString</key><string>0.2.0</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
-  <key>LSUIElement</key><true/>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+  <key>NSHumanReadableCopyright</key><string>© 2026 Alex Wang</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>NotchScript listens to your voice so the script can scroll as you speak. Audio is processed on this Mac only.</string>
   <key>NSSpeechRecognitionUsageDescription</key><string>NotchScript recognises your words on this Mac to follow your place in the script.</string>

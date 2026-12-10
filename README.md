@@ -20,7 +20,7 @@ Personal project; the design, code and name are my own.
 | ⌃⌥R | Back to the start |
 | ⌃⌥↑ / ⌃⌥↓ | Faster / slower |
 
-Everything else is in the menu bar icon.
+Everything else is in the NotchScript window, the Prompter menu and the menu bar icon.
 
 ## Build
 
@@ -32,5 +32,9 @@ Needs only the Xcode Command Line Tools, macOS 14+, Apple Silicon.
 ```
 
 `NotchScript --render <dir> <script.txt>` writes PNG previews of the stage without showing a window.
+`--selftest <dir>` runs the real panel for 13 s and writes frames plus `report.json` (frame pacing, pause, voice matcher).
+`--speechtest <audio> <out.json>` runs real on-device recognition on an audio file through the same matcher.
+
+The icon is drawn by `scripts/make-icon.py`.
 
 The app is ad-hoc signed, so macOS asks for microphone and speech-recognition permission again after each rebuild.
