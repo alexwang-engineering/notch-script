@@ -629,6 +629,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 // MARK: - Offline preview (renders the stage to PNG files without showing any window)
 
 enum Preview {
+    /// One black-on-white mask per frame of the opening and the closing, at the reference geometry
+    /// (520 × 240 pt canvas, notch 185 × 34, prompter 444 wide with its floor at 170), for frame-by-frame checks.
+    @MainActor static func renderFrames(to dir: String) {
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let m = StageMetrics(notchW: 185, notchH: 34, bodyW: 444, bodyH: 136)
+        func shot(_ name: String, _ shape: PrompterLiquid) {
+            let view = shape.fill(Color.black).frame(width: 520, height: 240).background(Color.white)
+            let r = ImageRenderer(content: view)
+            r.scale = 1
+            guard let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+                  let png = rep.representation(using: .png, properties: [:]) else { return }
+            try? png.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name + ".png"))
+        }
+        for f in 0...60 { shot(String(format: "open-%02d", f), PrompterLiquid(f: CGFloat(f), closing: false, m: m)) }
+        for f in 0...30 { shot(String(format: "close-%02d", f), PrompterLiquid(f: CGFloat(f), closing: true, m: m)) }
+    }
+
     @MainActor static func render(to dir: String, text: String) {
         let model = Prompter(loadFromDisk: false)
         model.script = text

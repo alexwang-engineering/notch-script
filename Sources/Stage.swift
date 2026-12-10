@@ -16,18 +16,60 @@ private func lerp(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b 
 private func easeOut(_ x: CGFloat) -> CGFloat { let t = clamp01(x); return 1 - (1 - t) * (1 - t) * (1 - t) }
 private func easeIn(_ x: CGFloat) -> CGFloat { let t = clamp01(x); return t * t }
 
-/// Timings in seconds, read frame by frame from a 60 fps recording of the reference motion.
-///
-/// Opening: a thin stream runs from the notch straight down to where the floor will be (2 frames); a flat lens
-/// of ink spreads sideways along that floor (to ~0.13 s); it jumps to full width as two lobes with a dip where
-/// the stream enters (to ~0.25 s); the liquid rises until it meets the top of the screen (to ~0.45 s) and settles
-/// with a slight overshoot. The words fade in while it rises (0.30–0.50 s); the top controls come last (0.62–0.80 s).
-///
-/// Closing: words and controls go in ~4 frames; the sides draw in and the floor lifts (to ~0.20 s); it becomes a
-/// rounded bulb hanging under the notch (to ~0.36 s), shrinks to a small drip and is pulled back up (to ~0.48 s).
+/// The opening and closing are driven frame by frame (60 fps) by measurements of the reference motion.
+/// Every frame of a 60 fps recording was traced to its outline and fitted with a handful of numbers;
+/// those numbers are below, in reference units: x from the centre (half width 222 when open), y from the
+/// top of the screen, with the notch's lower edge at 34 and the prompter's floor at 170. They are scaled to
+/// the actual notch and prompter size when drawn.
 enum Motion {
-    static let openDuration: Double = 1.0
-    static let closeDuration: Double = 0.44
+    static let fps: Double = 60
+    /// opening: frame where the words start / are fully in; controls start / are fully in
+    static let wordsIn = (32.0, 43.0), controlsIn = (49.0, 55.0)
+    static let openFrames: Double = 56
+    static let closeFrames: Double = 30
+    static var openDuration: Double { openFrames / fps }
+    static var closeDuration: Double { closeFrames / fps }
+
+    /// Opening, from frame 10.5 (the drop has landed): half width, height of the surface at the centre, the
+    /// horizontal and vertical size of the rounding where the surface meets the sides, the height of the two
+    /// swells either side of the centre, and the floor.
+    static let open: [(f: Double, hw: Double, top: Double, a: Double, b: Double, swell: Double, floor: Double)] = [
+        (10.5, 14, 157, 14, 3, 0, 163), (11, 49, 153, 49, 7, 0, 163),
+        (12, 92, 147.6, 36.5, 7.4, 1.7, 163), (13, 128, 143.4, 95, 13.6, 4.5, 164),
+        (14, 150, 139, 110, 19, 4, 165.5), (15, 172, 134, 125, 25, 3.7, 167), (16, 192, 129, 140, 32, 3.4, 168.5),
+        (17, 206, 125, 152, 37, 3.2, 169.5), (18, 214, 122.2, 159, 41, 3.0, 170), (19, 217, 116.9, 157, 44, 2.1, 170),
+        (20, 219, 110.4, 157, 50, 1.5, 170), (21, 221, 106.9, 140, 43, 0.9, 170), (22, 221, 104.1, 102, 35, 1.8, 170),
+        (23, 222, 101.0, 76, 26, 3.8, 170), (24, 222, 96.4, 56, 19, 4.1, 170), (25, 222, 91.2, 42, 13.5, 3.9, 170),
+        (26, 222, 85.2, 38.5, 10.9, 2.9, 170), (27, 222, 79.6, 31.4, 10.9, 2.3, 170), (28, 222, 74.8, 23, 7.3, 2.0, 170),
+        (29, 222, 69.5, 25, 7, 1.6, 170), (30, 222, 63.5, 40, 7.5, 1.2, 170), (31, 222, 57.6, 55, 7.7, 1.0, 170),
+        (32, 222, 50.5, 129, 7.1, 0.4, 170), (33, 222, 43.7, 222, 7.9, 0, 170), (34, 222, 35.7, 222, 13.7, 0, 170),
+        (35, 222, 32, 222, 6, 0, 170), (36, 222, 28, 222, 5, 0, 170), (37, 222, 22, 222, 4, 0, 170),
+        (38, 222, 15, 222, 3, 0, 170), (39, 222, 7, 222, 2, 0, 170), (40, 222, -1, 222, 1, 0, 170),
+        (41, 222, -10, 0, 0, 0, 170),
+    ]
+    /// Closing, from the moment it starts: half width, floor at the centre, and the rounding of the lower corners.
+    static let close: [(f: Double, hw: Double, bottom: Double, a: Double, b: Double)] = [
+        (0, 222, 170, 30, 30), (1, 222, 170, 30, 30), (2, 220, 169, 32, 34), (3, 215, 168, 34, 37), (4, 210, 167.4, 36, 40),
+        (5, 202, 165, 36, 40), (6, 193, 161.3, 38, 41), (7, 183, 157.2, 42, 48), (8, 172, 152.3, 56, 49),
+        (9, 160, 146.8, 67, 60), (10, 147, 140.1, 76, 70), (11, 133, 133.2, 82, 80), (12, 120, 126.1, 89, 85),
+        (13, 106, 118.2, 88, 85), (14, 93, 111.7, 92, 79), (15, 81, 103.3, 80, 76), (16, 69, 95.6, 69, 66),
+        (17, 59, 88.3, 59, 59), (18, 49, 81.0, 49, 46), (19, 40, 75.3, 40, 41), (20, 32, 68.9, 32, 30),
+        (21, 26, 65.1, 26, 28), (22, 20, 59.4, 20, 20), (23, 17, 57.7, 17, 17), (24, 14, 53.2, 14, 14),
+        (25, 12, 51.8, 12, 11), (26, 11, 46.9, 11, 10), (27, 9, 42, 9, 8), (28, 7, 38, 7, 4), (29, 0, 34, 0, 0),
+    ]
+    /// Words fading out at the start of the closing (frames 0…5).
+    static let wordsOut: [Double] = [1, 0.61, 0.37, 0.16, 0.03, 0]
+
+    static func sample<T>(_ table: [T], at f: Double, key: (T) -> Double, values: (T) -> [Double]) -> [Double] {
+        guard let first = table.first, let last = table.last else { return [] }
+        if f <= key(first) { return values(first) }
+        if f >= key(last) { return values(last) }
+        var i = 0
+        while i + 1 < table.count && key(table[i + 1]) < f { i += 1 }
+        let a = table[i], b = table[i + 1]
+        let u = (f - key(a)) / (key(b) - key(a))
+        return zip(values(a), values(b)).map { $0 + ($1 - $0) * u }
+    }
 }
 
 /// The finished outline: flush with the top of the screen, straight sides, round lower corners.
@@ -45,110 +87,100 @@ func prompterOutline(cx: CGFloat, width w: CGFloat, bottom h: CGFloat, top: CGFl
     return p
 }
 
-private func roundedBox(_ rect: CGRect, top: CGFloat, bottom: CGFloat) -> Path {
-    Path(roundedRect: rect, cornerRadii: RectangleCornerRadii(topLeading: top, bottomLeading: bottom,
-                                                               bottomTrailing: bottom, topTrailing: top))
-}
-
 private func notchPath(_ m: StageMetrics, cx: CGFloat) -> Path {
     guard m.notchW > 0, m.notchH > 0 else { return Path() }
     return Path(roundedRect: CGRect(x: cx - m.notchW / 2, y: -12, width: m.notchW, height: m.notchH + 12),
                 cornerRadii: RectangleCornerRadii(topLeading: 0, bottomLeading: 10, bottomTrailing: 10, topTrailing: 0))
 }
 
-/// Concave curves where something narrower than the notch hangs from it.
-private func fillets(_ m: StageMetrics, cx: CGFloat, width w: CGFloat, radius f: CGFloat) -> Path {
-    guard f > 0.5 else { return Path() }
-    var out = Path()
-    for side: CGFloat in [-1, 1] {
-        let edge = cx + side * w / 2
-        let x0 = side < 0 ? edge - f : edge
-        var sq = Path(CGRect(x: x0, y: m.notchH - 1, width: f, height: f + 1))
-        let c = CGPoint(x: edge + side * f, y: m.notchH + f)
-        sq = sq.subtracting(Path(ellipseIn: CGRect(x: c.x - f, y: c.y - f, width: 2 * f, height: 2 * f)))
-        out = out.union(sq)
-    }
-    return out
+/// Elliptical rounding: how far a curve drops at distance e in from an edge, for a rounding a wide and b tall.
+private func rounding(_ e: Double, _ a: Double, _ b: Double) -> Double {
+    guard a > 0.001, b > 0, e < a else { return 0 }
+    let q = (a - max(e, 0)) / a
+    return b * (1 - (1 - q * q).squareRoot())
 }
 
-/// The black ink, for both directions. `t` is seconds into the opening, `u` seconds into the closing.
+/// The black ink, for both directions. `f` is the frame (at 60 fps) into the opening or the closing.
 struct PrompterLiquid: Shape {
-    var t: CGFloat
-    var u: CGFloat
+    var f: CGFloat
     var closing: Bool
     var m: StageMetrics
+
+    // reference units → points
+    private func X(_ dx: Double, _ cx: CGFloat) -> CGFloat { cx + CGFloat(dx) * (m.bodyW / 2) / 222 }
+    private func Y(_ y: Double) -> CGFloat {
+        y <= 34 ? CGFloat(y) * m.notchH / 34 : m.notchH + CGFloat(y - 34) * (m.totalH - m.notchH) / 136
+    }
 
     func path(in rect: CGRect) -> Path {
         closing ? closingPath(cx: rect.midX) : openingPath(cx: rect.midX)
     }
 
+    /// Samples crowd towards the sides, where the curves are.
+    private static let unit: [Double] = (0...120).map { sin(Double.pi * (Double($0) / 120 - 0.5)) }
+
     private func openingPath(cx: CGFloat) -> Path {
-        let W = m.bodyW, floor = m.totalH
-        if t >= CGFloat(Motion.openDuration) - 0.2 {
-            return prompterOutline(cx: cx, width: W, bottom: floor)
-        }
+        let F = Double(f)
+        if F >= 42 { return prompterOutline(cx: cx, width: m.bodyW, bottom: m.totalH) }
         var path = notchPath(m, cx: cx)
-        // a drop falls from the notch (4 frames); a thin stream follows it down and stays until the level reaches the top
-        if t < 0.05 {
-            let y = lerp(m.notchH + 10, floor - 6, easeIn(t / 0.04))
-            path = path.union(Path(ellipseIn: CGRect(x: cx - 4, y: y - 4.6, width: 8, height: 9.2)))
+        let k = Motion.sample(Motion.open, at: F, key: { $0.f }, values: { [$0.hw, $0.top, $0.a, $0.b, $0.swell, $0.floor] })
+        let (hw, top, a, b, swell, floor) = (k[0], k[1], k[2], k[3], k[4], k[5])
+        // the drop: falls about 13.5 per frame and lands on the floor at frame 10, a thin tapering neck behind it
+        if F < 10.5 {
+            let tip = min(34 + 13.5 * F, 160)
+            let r = 7 - 3 * min(F / 9, 1)                            // the drop thins out as the neck stretches
+            path = path.union(stream(cx: cx, from: 33, to: tip - r, topWidth: 14, bottomWidth: 2 * r))
+            path = path.union(Path(ellipseIn: CGRect(x: X(-r, cx), y: Y(tip - 2 * r), width: X(r, cx) - X(-r, cx), height: Y(tip) - Y(tip - 2 * r))))
+            return path
         }
-        if t > 0.02 && t < 0.58 {
-            let end = lerp(m.notchH, floor - 6, easeIn((t - 0.015) / 0.028))
-            let w = lerp(3.0, 1.6, clamp01(t / 0.45))
-            path = path.union(Path(roundedRect: CGRect(x: cx - w / 2, y: m.notchH - 2, width: w, height: max(end - m.notchH + 2, 0.1)),
-                                   cornerRadius: w / 2))
+        // the stream keeps pouring until the surface reaches the notch
+        if top > 36 {
+            path = path.union(stream(cx: cx, from: 33, to: top + 3, topWidth: 14, bottomWidth: 11))
         }
-        let sag = 2 * (1 - smooth((t - 0.52) / 0.15))                // the floor sits a touch low until it settles
-        let bottom = floor + sag
-        // the lens spreading along the floor
-        if t > 0.03 && t < 0.36 {
-            let k = easeOut((t - 0.03) / 0.19)
-            let w = lerp(18, 0.86 * W, k), h = lerp(10, 46, easeOut((t - 0.025) / 0.12))
-            path = path.union(Path(ellipseIn: CGRect(x: cx - w / 2, y: bottom - h + 1, width: w, height: h)))
+        // the body: surface across the top, rounded into the sides, round lower corners on the floor
+        let rb = min(30, max(floor - top, 0) / 2, hw)
+        var body = Path()
+        for (i, u) in Self.unit.enumerated() {
+            let x = u * hw, e = hw - abs(x)
+            let rel = abs(x) / max(hw, 1)
+            var y = top + rounding(e, a, b) - swell * exp(-pow((rel - 0.45) / 0.22, 2))
+            y = min(y, floor - rounding(e, rb, rb) - 0.5)
+            let p = CGPoint(x: X(x, cx), y: Y(y))
+            if i == 0 { body.move(to: p) } else { body.addLine(to: p) }
         }
-        // the body: full width, rising
-        if t > 0.26 {
-            let grow = easeOut((t - 0.26) / 0.08)
-            let settle = smooth((t - 0.52) / 0.15)
-            let w = lerp(lerp(0.86 * W, 1.02 * W, grow), W, settle)
-            let rise1 = smooth((t - 0.27) / 0.12)                    // lens → low tub
-            let rise2 = smooth((t - 0.37) / 0.19)                    // tub → full height (and past the top of the screen)
-            let top = lerp(lerp(bottom - 40, bottom - 96, rise1), -44, rise2)
-            let box = CGRect(x: cx - w / 2, y: top, width: w, height: bottom - top)
-            path = path.union(roundedBox(box, top: min(lerp(60, 34, rise2), (bottom - top) / 2), bottom: min(30, (bottom - top) / 2)))
-            // two lobes swelling above the surface, with a dip in the middle where the stream comes in
-            let hump = 18 * sin(.pi * clamp01((t - 0.27) / 0.32))
-            if hump > 0.4 {
-                for side: CGFloat in [-1, 1] {
-                    let lw = 0.50 * w, lh = 2 * (hump + 18)
-                    let lx = cx + side * 0.24 * w - lw / 2
-                    path = path.union(Path(ellipseIn: CGRect(x: lx, y: top - hump, width: lw, height: lh)))
-                }
-            }
+        for u in Self.unit.reversed() {
+            let x = u * hw, e = hw - abs(x)
+            body.addLine(to: CGPoint(x: X(x, cx), y: Y(floor - rounding(e, rb, rb))))
         }
-        return path
+        body.closeSubpath()
+        return path.union(body)
+    }
+
+    private func stream(cx: CGFloat, from y0: Double, to y1: Double, topWidth: Double, bottomWidth: Double) -> Path {
+        guard y1 > y0 else { return Path() }
+        var p = Path()
+        p.move(to: CGPoint(x: X(-topWidth / 2, cx), y: Y(y0)))
+        p.addLine(to: CGPoint(x: X(topWidth / 2, cx), y: Y(y0)))
+        p.addLine(to: CGPoint(x: X(bottomWidth / 2, cx), y: Y(y1)))
+        p.addLine(to: CGPoint(x: X(-bottomWidth / 2, cx), y: Y(y1)))
+        p.closeSubpath()
+        return p
     }
 
     private func closingPath(cx: CGFloat) -> Path {
-        let W = m.bodyW, floor = m.totalH
         var path = notchPath(m, cx: cx)
-        let a = smooth((u - 0.02) / 0.13)                            // sides draw in, floor lifts
-        let c = smooth((u - 0.13) / 0.15)                            // becomes a bulb under the notch
-        let d = easeIn((u - 0.33) / 0.10)                            // a small drip, pulled back up
-        var w = lerp(lerp(W, 0.62 * W, a), 0.31 * W, c)
-        var bottom = lerp(lerp(floor, floor - 36, a), m.notchH + 54, c)
-        w = lerp(w, 0.10 * W, smooth((u - 0.27) / 0.08))
-        bottom = lerp(bottom, m.notchH + 22, smooth((u - 0.27) / 0.08))
-        w = lerp(w, 8, d)
-        bottom = lerp(bottom, m.notchH - 2, d)
-        guard u < CGFloat(Motion.closeDuration) - 0.005, bottom > m.notchH else { return path }
-        let r = lerp(30, w / 2, max(a * 0.6, c))
-        path = path.union(prompterOutline(cx: cx, width: w, bottom: bottom, top: -12, radius: r))
-        if m.notchW > w {
-            path = path.union(fillets(m, cx: cx, width: w, radius: min(12, (m.notchW - w) / 2, bottom - m.notchH)))
+        let k = Motion.sample(Motion.close, at: Double(f), key: { $0.f }, values: { [$0.hw, $0.bottom, $0.a, $0.b] })
+        let (hw, bottom, a, b) = (k[0], k[1], k[2], k[3])
+        guard hw > 0.5, bottom > 34.5 else { return path }
+        var body = Path()
+        body.move(to: CGPoint(x: X(-hw, cx), y: -12))
+        for u in Self.unit {
+            let x = u * hw
+            body.addLine(to: CGPoint(x: X(x, cx), y: Y(bottom - rounding(hw - abs(x), min(a, hw), b))))
         }
-        return path
+        body.addLine(to: CGPoint(x: X(hw, cx), y: -12))
+        body.closeSubpath()
+        return path.union(body)
     }
 }
 
@@ -308,15 +340,17 @@ struct NotchStage: View, Animatable {
 
     var body: some View {
         let m = metrics
-        let t = p * CGFloat(Motion.openDuration)                      // seconds into the opening
-        let u = (1 - p) * CGFloat(Motion.closeDuration)               // seconds into the closing
-        let words: CGFloat = closing ? 1 - smooth(u / 0.05) : smooth((t - 0.38) / 0.17)
-        let chrome: CGFloat = closing ? 1 - smooth(u / 0.05) : smooth((t - 0.74) / 0.16)
-        let colour: CGFloat = closing ? 1 - smooth(u / 0.10) : smooth((t - 0.08) / 0.10)
-        let finish: CGFloat = closing ? 1 - smooth(u / 0.05) : smooth((t - 0.58) / 0.12)
+        // the frame (60 fps) into the opening or the closing
+        let F = closing ? (1 - p) * CGFloat(Motion.closeFrames) : p * CGFloat(Motion.openFrames)
+        let words: CGFloat = closing
+            ? CGFloat(Motion.sample(Motion.wordsOut.enumerated().map { (Double($0.offset), $0.element) }, at: Double(F),
+                                    key: { $0.0 }, values: { [$0.1] })[0])
+            : clamp01((F - CGFloat(Motion.wordsIn.0)) / CGFloat(Motion.wordsIn.1 - Motion.wordsIn.0))
+        let chrome: CGFloat = closing ? 1 - clamp01(F / 3) : smooth((F - CGFloat(Motion.controlsIn.0)) / CGFloat(Motion.controlsIn.1 - Motion.controlsIn.0))
+        let colour: CGFloat = closing ? 1 - clamp01(F / 8) : smooth((F - 11) / 5)
+        let finish: CGFloat = closing ? 1 - clamp01(F / 3) : smooth((F - 36) / 6)
         let areaH = m.bodyH - 4 - 26
-        let sheen: CGFloat = closing ? 0 : smooth((t - 0.03) / 0.06) * (1 - smooth((t - 0.40) / 0.22))
-        let liquid = PrompterLiquid(t: t, u: u, closing: closing, m: m)
+        let liquid = PrompterLiquid(f: F, closing: closing, m: m)
         let cx = m.panelSize.width / 2
         ZStack(alignment: .top) {
             liquid.fill(Color(red: 0.016, green: 0.018, blue: 0.028))
@@ -336,18 +370,6 @@ struct NotchStage: View, Animatable {
                 ColourWave(m: m, level: model.level, phase: model.phase)
                     .mask(liquid.fill(Color.black))
                     .opacity(Double(colour))
-            }
-            // while it pours, the ink catches a little light: a cool sheen from the top and a faint glassy edge
-            if !closing && sheen > 0.01 {
-                ZStack {
-                    LinearGradient(colors: [Color(red: 0.36, green: 0.40, blue: 0.62).opacity(0.20), Color(red: 0.20, green: 0.22, blue: 0.36).opacity(0.05)],
-                                   startPoint: .top, endPoint: .bottom)
-                        .mask(liquid.fill(Color.black))
-                    liquid.stroke(Color.white.opacity(0.13), lineWidth: 1)
-                }
-                // only on the ink below the hardware notch
-                .mask(VStack(spacing: 0) { Color.clear.frame(height: m.notchH + 1); Color.black })
-                .opacity(Double(sheen))
             }
             // a hairline rim along the sides and the floor
             prompterOutline(cx: cx, width: m.bodyW - 1, bottom: m.totalH - 0.5, top: m.notchH * 0.5, radius: 29.5, closed: false)

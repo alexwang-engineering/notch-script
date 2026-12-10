@@ -8,6 +8,12 @@ if let i = args.firstIndex(of: "--render"), i + 2 < args.count {
     exit(0)
 }
 
+if let i = args.firstIndex(of: "--render-frames"), i + 1 < args.count {
+    _ = NSApplication.shared
+    MainActor.assumeIsolated { Preview.renderFrames(to: args[i + 1]) }
+    exit(0)
+}
+
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
