@@ -52,28 +52,103 @@ final class NotchPanel: NSPanel {
 
 struct MainView: View {
     @ObservedObject var model: Prompter
+    @ObservedObject var library: ScriptLibrary
     var toggle: () -> Void
 
     var body: some View {
         HStack(spacing: 0) {
+            sidebar
+            Divider()
             editor
             Divider()
             inspector
         }
-        .frame(minWidth: 860, minHeight: 540)
+        .frame(minWidth: 1060, minHeight: 560)
         .ignoresSafeArea(.container, edges: .top)
+        .alert("Delete “\(library.pendingDelete?.title ?? "")”?", isPresented: Binding(get: { library.pendingDelete != nil }, set: { if !$0 { library.pendingDelete = nil } })) {
+            Button("Move to Trash", role: .destructive) { if let d = library.pendingDelete { library.delete(d.id) }; library.pendingDelete = nil }
+            Button("Cancel", role: .cancel) { library.pendingDelete = nil }
+        } message: {
+            Text("The script goes to the Trash, so you can still get it back from there.")
+        }
+    }
+
+    // MARK: library
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("Scripts").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                Spacer()
+                Button { library.newScript() } label: {
+                    Image(systemName: "square.and.pencil").font(.system(size: 13, weight: .medium))
+                }
+                .buttonStyle(.borderless)
+                .help("New script (⌘N)")
+            }
+            .padding(.horizontal, 16).padding(.top, 48).padding(.bottom, 8)
+            ScrollView {
+                LazyVStack(spacing: 2) {
+                    ForEach(library.docs) { doc in
+                        row(doc)
+                    }
+                }
+                .padding(.horizontal, 8).padding(.bottom, 12)
+            }
+        }
+        .frame(width: 230)
+        .background(.thinMaterial)
+    }
+
+    private func row(_ doc: ScriptDoc) -> some View {
+        let on = doc.id == library.selected
+        return Button { library.select(doc.id) } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(doc.title)
+                    .font(.system(size: 13, weight: on ? .semibold : .medium))
+                    .lineLimit(1)
+                Text("\(doc.words) word\(doc.words == 1 ? "" : "s") · \(doc.modified.formatted(.relative(presentation: .named)))")
+                    .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(on ? Color.accentColor.opacity(0.22) : Color.clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button("Duplicate") { library.duplicate(doc.id) }
+            Divider()
+            Button("Delete…", role: .destructive) { library.pendingDelete = doc }
+        }
     }
 
     // MARK: script
 
     private var editor: some View {
         VStack(spacing: 0) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Script").font(.system(size: 22, weight: .semibold))
+            HStack(alignment: .center, spacing: 16) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(ScriptLibrary.title(of: model.script))
+                        .font(.system(size: 24, weight: .bold, design: .serif))
+                        .lineLimit(1)
+                    Text(summary).font(.callout).foregroundStyle(.secondary).monospacedDigit()
+                }
                 Spacer()
-                Text(summary).font(.callout).foregroundStyle(.secondary).monospacedDigit()
+                VStack(alignment: .trailing, spacing: 5) {
+                    Button(action: toggle) {
+                        Label(model.shown ? "Hide Prompter" : "Start Prompter", systemImage: model.shown ? "eye.slash" : "play.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                    }
+                    .buttonStyle(.borderedProminent).controlSize(.large)
+                    .disabled(model.tokens.isEmpty && !model.shown)
+                    Text("or ⌃⌥Space from any app").font(.caption).foregroundStyle(.secondary)
+                }
             }
-            .padding(.horizontal, 30).padding(.top, 44).padding(.bottom, 10)
+            .padding(.horizontal, 30).padding(.top, 46).padding(.bottom, 14)
+            Divider().padding(.horizontal, 30).padding(.bottom, 10)
             ZStack(alignment: .topLeading) {
                 TextEditor(text: $model.script)
                     .font(.system(size: 16))
@@ -141,17 +216,10 @@ struct MainView: View {
                 .padding(.horizontal, 20).padding(.bottom, 16)
             }
             Divider()
-            VStack(spacing: 8) {
-                Button(action: toggle) {
-                    Label(model.shown ? "Hide Prompter" : "Show Prompter", systemImage: model.shown ? "chevron.up" : "play.fill")
-                        .font(.system(size: 14, weight: .semibold))
-                        .frame(maxWidth: .infinity).padding(.vertical, 3)
-                }
-                .buttonStyle(.borderedProminent).controlSize(.large)
-                Text("⌃⌥Space from any app · ⌃⌥P pause · ⌃⌥R restart")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 20).padding(.vertical, 16)
+            Text("⌃⌥P pause · ⌃⌥R back to start · ⌃⌥↑↓ speed")
+                .font(.caption).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
         }
         .frame(width: 300)
         .background(.regularMaterial)
@@ -206,9 +274,10 @@ struct MainView: View {
 final class EditorController: NSObject {
     private var window: NSWindow?
     private let model: Prompter
+    let library: ScriptLibrary
     var toggle: () -> Void = {}
 
-    init(model: Prompter) { self.model = model }
+    init(model: Prompter, library: ScriptLibrary) { self.model = model; self.library = library }
 
     func snapshot(to path: String) {
         guard let v = window?.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
@@ -225,10 +294,10 @@ final class EditorController: NSObject {
             w.titlebarAppearsTransparent = true
             w.isMovableByWindowBackground = true
             w.isReleasedWhenClosed = false
-            w.contentViewController = NSHostingController(rootView: MainView(model: model, toggle: { [weak self] in self?.toggle() }))
-            w.setContentSize(NSSize(width: 980, height: 620))
+            w.contentViewController = NSHostingController(rootView: MainView(model: model, library: library, toggle: { [weak self] in self?.toggle() }))
+            w.setContentSize(NSSize(width: 1120, height: 660))
             w.center()
-            w.setFrameAutosaveName("NotchScriptMain2")
+            w.setFrameAutosaveName("NotchScriptMain3")
             window = w
         }
         NSApp.activate(ignoringOtherApps: true)
@@ -253,7 +322,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var panel: NotchPanel?
     private var metrics = StageMetrics(notchW: 180, notchH: 0, bodyW: 460, bodyH: 110)
     private var statusItem: NSStatusItem!
-    private lazy var editor = EditorController(model: model)
+    private lazy var library: ScriptLibrary = {
+        if CommandLine.arguments.contains("--windowshot") {
+            let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("notchscript-shot-\(UUID().uuidString)")
+            let lib = ScriptLibrary(model: model, directory: tmp)
+            lib.create(text: "Quarterly update\nFirst, the schedule.")
+            lib.create(text: "Interview answers\nTell me about a project you led.")
+            lib.reload()
+            return lib
+        }
+        return ScriptLibrary(model: model)
+    }()
+    private lazy var editor = EditorController(model: model, library: library)
     private let voice = VoiceFollower()
     private var link: CADisplayLink?
     private var lastTick = CACurrentMediaTime()
@@ -318,6 +398,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        if SelfTest.dir == nil && SelfTest.speechArgs == nil { library.flush() }
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag { editor.show() }
         return true
@@ -343,6 +427,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         app.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
         app.addItem(.separator())
         app.addItem(withTitle: "Quit NotchScript", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+
+        let file = submenu("File")
+        let newItem = file.addItem(withTitle: "New Script", action: #selector(newScriptAction), keyEquivalent: "n")
+        newItem.target = self
 
         let edit = submenu("Edit")
         edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
@@ -421,6 +509,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func largerAction() { model.fontSize = min(model.fontSize + 2, 44) }
     @objc private func smallerAction() { model.fontSize = max(model.fontSize - 2, 12) }
     @objc private func sizeAction(_ sender: NSMenuItem) { model.sizePreset = sender.tag }
+    @objc private func newScriptAction() { library.newScript(); editor.show() }
     @objc private func quitAction() { NSApp.terminate(nil) }
     @objc private func screensChanged() { if model.shown { relayout() } }
 
@@ -643,7 +732,9 @@ enum SelfTest {
         m.speed = 20
         var report: [String: Any] = [:]
         var shots = 0
+        let noSnap = ProcessInfo.processInfo.environment["NS_NOSNAP"] != nil   // pure timing run
         func snap(_ name: String) {
+            if noSnap { return }
             guard let v = app.panelForTest?.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
             v.cacheDisplay(in: v.bounds, to: rep)
             if let png = rep.representation(using: .png, properties: [:]) {

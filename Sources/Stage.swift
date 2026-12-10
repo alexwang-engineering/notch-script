@@ -27,7 +27,7 @@ private func easeIn(_ x: CGFloat) -> CGFloat { let t = clamp01(x); return t * t 
 /// rounded bulb hanging under the notch (to ~0.36 s), shrinks to a small drip and is pulled back up (to ~0.48 s).
 enum Motion {
     static let openDuration: Double = 1.0
-    static let closeDuration: Double = 0.48
+    static let closeDuration: Double = 0.44
 }
 
 /// The finished outline: flush with the top of the screen, straight sides, round lower corners.
@@ -89,36 +89,36 @@ struct PrompterLiquid: Shape {
         }
         var path = notchPath(m, cx: cx)
         // a drop falls from the notch (4 frames); a thin stream follows it down and stays until the level reaches the top
-        if t < 0.06 {
-            let y = lerp(m.notchH + 10, floor - 6, easeIn(t / 0.05))
+        if t < 0.05 {
+            let y = lerp(m.notchH + 10, floor - 6, easeIn(t / 0.04))
             path = path.union(Path(ellipseIn: CGRect(x: cx - 4, y: y - 4.6, width: 8, height: 9.2)))
         }
-        if t > 0.02 && t < 0.52 {
-            let end = lerp(m.notchH, floor - 6, easeIn((t - 0.02) / 0.032))
+        if t > 0.02 && t < 0.58 {
+            let end = lerp(m.notchH, floor - 6, easeIn((t - 0.015) / 0.028))
             let w = lerp(3.0, 1.6, clamp01(t / 0.45))
             path = path.union(Path(roundedRect: CGRect(x: cx - w / 2, y: m.notchH - 2, width: w, height: max(end - m.notchH + 2, 0.1)),
                                    cornerRadius: w / 2))
         }
-        let sag = 2 * (1 - smooth((t - 0.48) / 0.16))                // the floor sits a touch low until it settles
+        let sag = 2 * (1 - smooth((t - 0.52) / 0.15))                // the floor sits a touch low until it settles
         let bottom = floor + sag
         // the lens spreading along the floor
-        if t > 0.045 && t < 0.32 {
-            let k = easeOut((t - 0.045) / 0.17)
-            let w = lerp(14, 0.70 * W, k), h = lerp(5, 30, k)
+        if t > 0.03 && t < 0.36 {
+            let k = easeOut((t - 0.03) / 0.19)
+            let w = lerp(18, 0.86 * W, k), h = lerp(8, 44, easeOut((t - 0.03) / 0.15))
             path = path.union(Path(ellipseIn: CGRect(x: cx - w / 2, y: bottom - h + 1, width: w, height: h)))
         }
         // the body: full width, rising
-        if t > 0.20 {
-            let grow = easeOut((t - 0.20) / 0.09)
-            let settle = smooth((t - 0.48) / 0.16)
-            let w = lerp(lerp(0.70 * W, 1.02 * W, grow), W, settle)
-            let rise1 = smooth((t - 0.21) / 0.12)                    // lens → low tub
-            let rise2 = smooth((t - 0.31) / 0.21)                    // tub → full height (and past the top of the screen)
-            let top = lerp(lerp(bottom - 28, bottom - 96, rise1), -44, rise2)
+        if t > 0.26 {
+            let grow = easeOut((t - 0.26) / 0.08)
+            let settle = smooth((t - 0.52) / 0.15)
+            let w = lerp(lerp(0.86 * W, 1.02 * W, grow), W, settle)
+            let rise1 = smooth((t - 0.27) / 0.12)                    // lens → low tub
+            let rise2 = smooth((t - 0.37) / 0.19)                    // tub → full height (and past the top of the screen)
+            let top = lerp(lerp(bottom - 40, bottom - 96, rise1), -44, rise2)
             let box = CGRect(x: cx - w / 2, y: top, width: w, height: bottom - top)
             path = path.union(roundedBox(box, top: min(lerp(60, 34, rise2), (bottom - top) / 2), bottom: min(30, (bottom - top) / 2)))
             // two lobes swelling above the surface, with a dip in the middle where the stream comes in
-            let hump = 18 * sin(.pi * clamp01((t - 0.21) / 0.33))
+            let hump = 18 * sin(.pi * clamp01((t - 0.27) / 0.32))
             if hump > 0.4 {
                 for side: CGFloat in [-1, 1] {
                     let lw = 0.50 * w, lh = 2 * (hump + 18)
@@ -133,13 +133,13 @@ struct PrompterLiquid: Shape {
     private func closingPath(cx: CGFloat) -> Path {
         let W = m.bodyW, floor = m.totalH
         var path = notchPath(m, cx: cx)
-        let a = smooth((u - 0.04) / 0.17)                            // sides draw in, floor lifts
-        let c = smooth((u - 0.20) / 0.17)                            // becomes a bulb under the notch
-        let d = easeIn((u - 0.35) / 0.13)                            // a small drip, pulled back up
+        let a = smooth((u - 0.02) / 0.13)                            // sides draw in, floor lifts
+        let c = smooth((u - 0.13) / 0.15)                            // becomes a bulb under the notch
+        let d = easeIn((u - 0.33) / 0.10)                            // a small drip, pulled back up
         var w = lerp(lerp(W, 0.62 * W, a), 0.31 * W, c)
         var bottom = lerp(lerp(floor, floor - 36, a), m.notchH + 54, c)
-        w = lerp(w, 0.10 * W, smooth((u - 0.33) / 0.08))
-        bottom = lerp(bottom, m.notchH + 22, smooth((u - 0.33) / 0.08))
+        w = lerp(w, 0.10 * W, smooth((u - 0.27) / 0.08))
+        bottom = lerp(bottom, m.notchH + 22, smooth((u - 0.27) / 0.08))
         w = lerp(w, 8, d)
         bottom = lerp(bottom, m.notchH - 2, d)
         guard u < CGFloat(Motion.closeDuration) - 0.005, bottom > m.notchH else { return path }
@@ -310,11 +310,12 @@ struct NotchStage: View, Animatable {
         let m = metrics
         let t = p * CGFloat(Motion.openDuration)                      // seconds into the opening
         let u = (1 - p) * CGFloat(Motion.closeDuration)               // seconds into the closing
-        let words: CGFloat = closing ? 1 - smooth(u / 0.07) : smooth((t - 0.40) / 0.22)
+        let words: CGFloat = closing ? 1 - smooth(u / 0.05) : smooth((t - 0.38) / 0.17)
         let chrome: CGFloat = closing ? 1 - smooth(u / 0.05) : smooth((t - 0.74) / 0.16)
         let colour: CGFloat = closing ? 1 - smooth(u / 0.10) : smooth((t - 0.08) / 0.10)
-        let finish: CGFloat = closing ? 1 - smooth(u / 0.06) : smooth((t - 0.54) / 0.14)
+        let finish: CGFloat = closing ? 1 - smooth(u / 0.05) : smooth((t - 0.58) / 0.12)
         let areaH = m.bodyH - 4 - 26
+        let sheen: CGFloat = closing ? 0 : smooth((t - 0.03) / 0.06) * (1 - smooth((t - 0.40) / 0.22))
         let liquid = PrompterLiquid(t: t, u: u, closing: closing, m: m)
         let cx = m.panelSize.width / 2
         ZStack(alignment: .top) {
@@ -335,6 +336,18 @@ struct NotchStage: View, Animatable {
                 ColourWave(m: m, level: model.level, phase: model.phase)
                     .mask(liquid.fill(Color.black))
                     .opacity(Double(colour))
+            }
+            // while it pours, the ink catches a little light: a cool sheen from the top and a faint glassy edge
+            if !closing && sheen > 0.01 {
+                ZStack {
+                    LinearGradient(colors: [Color(red: 0.36, green: 0.40, blue: 0.62).opacity(0.20), Color(red: 0.20, green: 0.22, blue: 0.36).opacity(0.05)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .mask(liquid.fill(Color.black))
+                    liquid.stroke(Color.white.opacity(0.13), lineWidth: 1)
+                }
+                // only on the ink below the hardware notch
+                .mask(VStack(spacing: 0) { Color.clear.frame(height: m.notchH + 1); Color.black })
+                .opacity(Double(sheen))
             }
             // a hairline rim along the sides and the floor
             prompterOutline(cx: cx, width: m.bodyW - 1, bottom: m.totalH - 0.5, top: m.notchH * 0.5, radius: 29.5, closed: false)
