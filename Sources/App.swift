@@ -55,67 +55,145 @@ struct MainView: View {
     var toggle: () -> Void
 
     var body: some View {
+        HStack(spacing: 0) {
+            editor
+            Divider()
+            inspector
+        }
+        .frame(minWidth: 860, minHeight: 540)
+        .ignoresSafeArea(.container, edges: .top)
+    }
+
+    // MARK: script
+
+    private var editor: some View {
         VStack(spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Script").font(.system(size: 22, weight: .semibold))
+                Spacer()
+                Text(summary).font(.callout).foregroundStyle(.secondary).monospacedDigit()
+            }
+            .padding(.horizontal, 30).padding(.top, 44).padding(.bottom, 10)
             ZStack(alignment: .topLeading) {
                 TextEditor(text: $model.script)
-                    .font(.system(size: 15))
-                    .lineSpacing(3)
+                    .font(.system(size: 16))
+                    .lineSpacing(6)
                     .scrollContentBackground(.hidden)
-                    .padding(.horizontal, 14).padding(.vertical, 12)
+                    .padding(.horizontal, 25)
                 if model.script.isEmpty {
-                    Text("Paste or type your script here")
-                        .font(.system(size: 15)).foregroundStyle(.tertiary)
-                        .padding(.horizontal, 19).padding(.vertical, 12)
+                    Text("Paste or type what you want to say.\nIt stays on this Mac.")
+                        .font(.system(size: 16)).lineSpacing(6).foregroundStyle(.tertiary)
+                        .padding(.horizontal, 30)
                         .allowsHitTesting(false)
                 }
             }
-            .background(Color(nsColor: .textBackgroundColor))
-            Divider()
-            HStack(alignment: .center, spacing: 22) {
-                VStack(alignment: .leading, spacing: 7) {
-                    Toggle("Follow my voice", isOn: $model.voiceFollow)
-                    Toggle("Hide from screen sharing", isOn: $model.ghost)
-                    Toggle("Voice glow border", isOn: $model.border)
-                    Toggle("Monospaced font", isOn: $model.mono)
-                }
-                .toggleStyle(.checkbox)
-                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
-                    GridRow {
-                        Text("Speed")
-                        Slider(value: $model.speed, in: 3...90)
-                    }
-                    GridRow {
-                        Text("Text size")
-                        Slider(value: Binding(get: { model.fontSize }, set: { model.fontSize = $0.rounded() }), in: 12...44)
-                    }
-                    GridRow {
-                        Text("Width")
-                        Picker("", selection: $model.sizePreset) {
-                            Text("Compact").tag(0); Text("Regular").tag(1); Text("Wide").tag(2)
-                        }
-                        .pickerStyle(.segmented).labelsHidden()
-                    }
-                }
-                .frame(minWidth: 220)
-                VStack(spacing: 6) {
-                    Button(action: toggle) {
-                        Text(model.shown ? "Hide Prompter" : "Show Prompter").frame(minWidth: 110)
-                    }
-                    .buttonStyle(.borderedProminent).controlSize(.large)
-                    Text("⌃⌥Space from any app").font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            .padding(.horizontal, 18).padding(.vertical, 14)
-            Divider()
-            HStack {
-                Text(model.tokens.isEmpty ? "No script yet" : "\(model.tokens.count) word\(model.tokens.count == 1 ? "" : "s")")
-                Spacer()
-                Text("⌃⌥P pause · ⌃⌥R back to start · ⌃⌥↑↓ speed")
-            }
-            .font(.caption).foregroundStyle(.secondary)
-            .padding(.horizontal, 18).padding(.vertical, 7)
+            .frame(maxWidth: 760, maxHeight: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.bottom, 14)
         }
-        .frame(minWidth: 640, minHeight: 420)
+        .background(Color(nsColor: .textBackgroundColor))
+    }
+
+    private var summary: String {
+        let n = model.tokens.count
+        guard n > 0 else { return "No script yet" }
+        let minutes = Double(n) / 150                       // a common presentation pace
+        let time = minutes < 1 ? "under a minute" : "about \(Int(minutes.rounded())) min"
+        return "\(n) word\(n == 1 ? "" : "s") · \(time) aloud"
+    }
+
+    // MARK: inspector
+
+    private var inspector: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            preview
+                .padding(.top, 44).padding(.bottom, 18)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    section("Scrolling") {
+                        switchRow("Follow my voice", "waveform", $model.voiceFollow)
+                        sliderRow("Speed", value: $model.speed, range: 3...90, low: "tortoise.fill", high: "hare.fill")
+                            .disabled(model.voiceFollow).opacity(model.voiceFollow ? 0.45 : 1)
+                    }
+                    section("Appearance") {
+                        sliderRow("Text size", value: Binding(get: { Double(model.fontSize) }, set: { model.fontSize = CGFloat($0.rounded()) }),
+                                  range: 12...44, low: "textformat.size.smaller", high: "textformat.size.larger")
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Width").font(.callout)
+                            Picker("", selection: $model.sizePreset) {
+                                Text("Compact").tag(0); Text("Regular").tag(1); Text("Wide").tag(2)
+                            }
+                            .pickerStyle(.segmented).labelsHidden()
+                        }
+                        switchRow("Monospaced font", "textformat", $model.mono)
+                        switchRow("Glow with my voice", "sparkles", $model.border)
+                    }
+                    section("Privacy") {
+                        switchRow("Hide from screen sharing", "eye.slash", $model.ghost)
+                    }
+                }
+                .padding(.horizontal, 20).padding(.bottom, 16)
+            }
+            Divider()
+            VStack(spacing: 8) {
+                Button(action: toggle) {
+                    Label(model.shown ? "Hide Prompter" : "Show Prompter", systemImage: model.shown ? "chevron.up" : "play.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(maxWidth: .infinity).padding(.vertical, 3)
+                }
+                .buttonStyle(.borderedProminent).controlSize(.large)
+                Text("⌃⌥Space from any app · ⌃⌥P pause · ⌃⌥R restart")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 20).padding(.vertical, 16)
+        }
+        .frame(width: 300)
+        .background(.regularMaterial)
+    }
+
+    /// A live miniature of the prompter, drawn by the same view that draws the real one.
+    private var preview: some View {
+        let m = StageMetrics(notchW: 150, notchH: 20, bodyW: model.bodyWidth, bodyH: model.bodyHeight)
+        let scale = min(260 / m.panelSize.width, 1)
+        return ZStack(alignment: .top) {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(LinearGradient(colors: [Color(red: 0.16, green: 0.19, blue: 0.33), Color(red: 0.07, green: 0.08, blue: 0.14)],
+                                     startPoint: .top, endPoint: .bottom))
+            NotchStage(p: 1, metrics: m, model: model)
+                .scaleEffect(scale, anchor: .top)
+                .frame(width: m.panelSize.width * scale, height: m.panelSize.height * scale, alignment: .top)
+        }
+        .frame(width: 260, height: m.panelSize.height * scale + 10)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+        .frame(maxWidth: .infinity)
+    }
+
+    private func section<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 11) {
+            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            content()
+        }
+    }
+
+    private func switchRow(_ title: String, _ symbol: String, _ value: Binding<Bool>) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 18)
+            Text(title).font(.callout)
+            Spacer(minLength: 8)
+            Toggle(title, isOn: value).labelsHidden().toggleStyle(.switch).controlSize(.small)
+        }
+    }
+
+    private func sliderRow(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, low: String, high: String) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(.callout)
+            HStack(spacing: 8) {
+                Image(systemName: low).font(.caption).foregroundStyle(.secondary).frame(width: 16)
+                Slider(value: value, in: range).frame(maxWidth: .infinity)
+                Image(systemName: high).font(.caption).foregroundStyle(.secondary).frame(width: 16)
+            }
+        }
     }
 }
 
@@ -135,13 +213,16 @@ final class EditorController: NSObject {
     func show() {
         if window == nil {
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 520),
-                             styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
+                             styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
             w.title = "NotchScript"
+            w.titleVisibility = .hidden
+            w.titlebarAppearsTransparent = true
+            w.isMovableByWindowBackground = true
             w.isReleasedWhenClosed = false
             w.contentViewController = NSHostingController(rootView: MainView(model: model, toggle: { [weak self] in self?.toggle() }))
-            w.setContentSize(NSSize(width: 720, height: 520))
+            w.setContentSize(NSSize(width: 980, height: 620))
             w.center()
-            w.setFrameAutosaveName("NotchScriptMain")
+            w.setFrameAutosaveName("NotchScriptMain2")
             window = w
         }
         NSApp.activate(ignoringOtherApps: true)
