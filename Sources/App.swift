@@ -125,8 +125,14 @@ struct MainView: View {
                             }
                             .pickerStyle(.segmented).labelsHidden()
                         }
-                        switchRow("Monospaced font", "textformat", $model.mono)
-                        switchRow("Glow with my voice", "sparkles", $model.border)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Font").font(.callout)
+                            Picker("", selection: $model.fontStyle) {
+                                Text("Serif").tag(0); Text("Sans").tag(1); Text("Mono").tag(2)
+                            }
+                            .pickerStyle(.segmented).labelsHidden()
+                        }
+                        switchRow("Colour wave", "sparkles", $model.border)
                     }
                     section("Privacy") {
                         switchRow("Hide from screen sharing", "eye.slash", $model.ghost)
@@ -247,6 +253,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var readingKeys: [UInt32] = []
     private var scrollMonitor: Any?
     private var bodyRectOnScreen = NSRect.zero
+    private var hostedMetrics: StageMetrics?
     private var bag = Set<AnyCancellable>()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -268,7 +275,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if on { self.startVoice() } else { self.voice.stop() }
         }.store(in: &bag)
         Publishers.Merge3(model.$sizePreset.dropFirst().map { _ in () }, model.$fontSize.dropFirst().map { _ in () },
-                          model.$mono.dropFirst().map { _ in () })
+                          model.$fontStyle.dropFirst().map { _ in () })
             .receive(on: RunLoop.main)
             .sink { [weak self] in if self?.model.shown == true { self?.relayout() } }
             .store(in: &bag)
@@ -372,11 +379,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         add("Follow My Voice", #selector(voiceAction), on: model.voiceFollow)
         add("Hide from Screen Sharing", #selector(ghostAction), on: model.ghost)
-        add("Voice Glow Border", #selector(borderAction), on: model.border)
+        add("Colour Wave", #selector(borderAction), on: model.border)
         menu.addItem(.separator())
         add("Faster", #selector(fasterAction), key: up, mods: ctrlOpt)
         add("Slower", #selector(slowerAction), key: down, mods: ctrlOpt)
-        add("Monospaced Font", #selector(monoAction), on: model.mono)
         add("Larger Text", #selector(largerAction))
         add("Smaller Text", #selector(smallerAction))
         let size = NSMenuItem(title: "Prompter Size", action: nil, keyEquivalent: "")
@@ -406,7 +412,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func largerAction() { model.fontSize = min(model.fontSize + 2, 44) }
     @objc private func smallerAction() { model.fontSize = max(model.fontSize - 2, 12) }
     @objc private func sizeAction(_ sender: NSMenuItem) { model.sizePreset = sender.tag }
-    @objc private func monoAction() { model.mono.toggle() }
     @objc private func quitAction() { NSApp.terminate(nil) }
     @objc private func screensChanged() { if model.shown { relayout() } }
 
@@ -445,9 +450,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             panel = p
         }
         guard let panel else { return }
-        panel.sharingType = model.ghost ? .none : .readOnly
+        panel.sharingType = model.ghost && SelfTest.dir == nil ? .none : .readOnly   // a self-test run may be screen-recorded
         let root = PrompterRoot(model: model, metrics: metrics, reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
-        panel.contentView = NSHostingView(rootView: root)
+        // keep the same hosting view unless the geometry really changed, so the open animation always has a rendered start state
+        if hostedMetrics != metrics || panel.contentView == nil {
+            panel.contentView = NSHostingView(rootView: root)
+            hostedMetrics = metrics
+        }
         panel.ignoresMouseEvents = true
         bodyRectOnScreen = NSRect(x: screen.frame.midX - metrics.bodyW / 2, y: screen.frame.maxY - metrics.totalH,
                                   width: metrics.bodyW, height: metrics.totalH)
@@ -460,7 +469,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         relayout()
         guard let panel else { return }
         panel.orderFrontRegardless()
-        DispatchQueue.main.async { self.model.shown = true }
+        panel.displayIfNeeded()
+        // start the pour only after the closed state has been drawn once
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) { self.model.shown = true }
         lastTick = CACurrentMediaTime()
         if link == nil {
             // driven by the display's own refresh (60 or 120 Hz), so every frame lands on a screen refresh

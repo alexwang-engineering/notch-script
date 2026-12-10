@@ -178,15 +178,15 @@ final class Prompter: ObservableObject {
     @Published var voiceFollow: Bool { didSet { d.set(voiceFollow, forKey: "voiceFollow") } }
     @Published var ghost: Bool { didSet { d.set(ghost, forKey: "ghost") } }
     @Published var border: Bool { didSet { d.set(border, forKey: "border") } }
-    @Published var mono: Bool { didSet { d.set(mono, forKey: "mono"); rebuild(resetPosition: false) } }
+    @Published var fontStyle: Int { didSet { d.set(fontStyle, forKey: "fontStyle"); rebuild(resetPosition: false) } }   // 0 serif, 1 sans, 2 mono
 
     private let d = UserDefaults.standard
     private var saveWork: DispatchWorkItem?
 
     init(loadFromDisk: Bool = true) {
         persist = loadFromDisk
-        d.register(defaults: ["fontSize": 24.0, "speed": 20.0, "sizePreset": 1, "voiceFollow": false, "ghost": true, "border": true, "mono": true])
-        mono = d.bool(forKey: "mono")
+        d.register(defaults: ["fontSize": 24.0, "speed": 20.0, "sizePreset": 1, "voiceFollow": false, "ghost": true, "border": true, "fontStyle": 0])
+        fontStyle = d.integer(forKey: "fontStyle")
         fontSize = CGFloat(d.double(forKey: "fontSize"))
         speed = d.double(forKey: "speed")
         sizePreset = d.integer(forKey: "sizePreset")
@@ -215,13 +215,20 @@ final class Prompter: ObservableObject {
     }
 
     // geometry that depends on settings
-    var bodyWidth: CGFloat { [420, 520, 640][min(max(sizePreset, 0), 2)] }
+    var bodyWidth: CGFloat { [380, 444, 560][min(max(sizePreset, 0), 2)] }
     var visibleLines: CGFloat { 3 }       // the line being read, one above, one below — at every width
-    var lineHeight: CGFloat { ceil(fontSize * 1.42) }
-    var textWidth: CGFloat { bodyWidth - 48 }
+    var lineHeight: CGFloat { ceil(fontSize * 1.36) }
+    var textWidth: CGFloat { bodyWidth - 54 }
     var bodyHeight: CGFloat { visibleLines * lineHeight + 10 + 28 }
     var nsFont: NSFont {
-        return mono ? NSFont.monospacedSystemFont(ofSize: fontSize, weight: .medium) : NSFont.systemFont(ofSize: fontSize, weight: .medium)
+        switch fontStyle {
+        case 2: return NSFont.monospacedSystemFont(ofSize: fontSize, weight: .medium)
+        case 1: return NSFont.systemFont(ofSize: fontSize, weight: .semibold)
+        default:
+            let base = NSFont.systemFont(ofSize: fontSize, weight: .bold)
+            if let desc = base.fontDescriptor.withDesign(.serif), let f = NSFont(descriptor: desc, size: fontSize) { return f }
+            return base
+        }
     }
 
     func rebuild(resetPosition: Bool) {

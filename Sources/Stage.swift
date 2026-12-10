@@ -6,88 +6,184 @@ struct StageMetrics: Equatable {
     var bodyW: CGFloat
     var bodyH: CGFloat
     static let margin: CGFloat = 30
-    static let ear: CGFloat = 10
     var totalH: CGFloat { notchH + bodyH }
-    var panelSize: CGSize { CGSize(width: bodyW + 2 * (Self.margin + Self.ear), height: totalH + Self.margin) }
+    var panelSize: CGSize { CGSize(width: bodyW + 2 * Self.margin, height: totalH + Self.margin) }
 }
 
 private func clamp01(_ x: CGFloat) -> CGFloat { min(max(x, 0), 1) }
 private func smooth(_ x: CGFloat) -> CGFloat { let t = clamp01(x); return t * t * (3 - 2 * t) }
 private func lerp(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
+private func easeOut(_ x: CGFloat) -> CGFloat { let t = clamp01(x); return 1 - (1 - t) * (1 - t) * (1 - t) }
+private func easeIn(_ x: CGFloat) -> CGFloat { let t = clamp01(x); return t * t }
 
-/// Shared geometry for a given reveal progress.
-private struct Reveal {
-    var w: CGFloat, h: CGFloat          // width and total height of the black shape, measured from the top of the screen
-    var e: CGFloat
-    init(p: CGFloat, m: StageMetrics) {
-        let t = (p - 0.2) / 0.8
-        e = t <= 0 ? 0 : 1 - pow(1 - t, 3)                           // ease-out; the spring may carry it slightly past 1
-        w = lerp(m.notchW, m.bodyW, e)
-        h = lerp(m.notchH, m.totalH, e)
-    }
+/// Timings, in seconds, measured frame by frame from a 60 fps screen recording of the reference motion:
+/// a drop falls from the notch, lands and spreads along the floor of the prompter, the liquid rises to fill it,
+/// then the words come up. Closing: words go, the body narrows into a rounded blob and is drawn back up.
+enum Motion {
+    static let openDuration: Double = 0.72
+    static let closeDuration: Double = 0.42
 }
 
-/// The black shape: one smooth silhouette. p = 0 is exactly the hardware notch; p = 1 is the open prompter.
-/// It stays flush with the top of the screen, flares out gently where it meets the edge (as the notch itself does),
-/// and has soft, continuous lower corners. No steps, no shoulders.
-struct NotchLiquid: Shape {
-    var p: CGFloat
+/// The finished prompter outline: flush with the top of the screen, straight sides, eased lower corners.
+private func bodyOutline(cx: CGFloat, width w: CGFloat, height h: CGFloat, radius: CGFloat, open: Bool = false) -> Path {
+    let l = cx - w / 2, r = cx + w / 2
+    let rad = min(radius, w / 2, h)
+    let d = min(rad * 1.28, w / 2, h), k: CGFloat = 0.72
+    var p = Path()
+    p.move(to: CGPoint(x: l, y: 0))
+    p.addLine(to: CGPoint(x: l, y: h - d))
+    p.addCurve(to: CGPoint(x: l + d, y: h), control1: CGPoint(x: l, y: h - d + d * k), control2: CGPoint(x: l + d - d * k, y: h))
+    p.addLine(to: CGPoint(x: r - d, y: h))
+    p.addCurve(to: CGPoint(x: r, y: h - d), control1: CGPoint(x: r - d + d * k, y: h), control2: CGPoint(x: r, y: h - d + d * k))
+    p.addLine(to: CGPoint(x: r, y: 0))
+    if !open { p.closeSubpath() }
+    return p
+}
+
+/// The black liquid while the prompter opens. `t` is seconds since the start.
+struct OpeningLiquid: Shape {
+    var t: CGFloat
     var m: StageMetrics
-    var outlineOnly = false             // open path (sides and bottom) for the glow
 
     func path(in rect: CGRect) -> Path {
         let cx = rect.midX
-        let g = Reveal(p: p, m: m)
-        let l = cx - g.w / 2, r = cx + g.w / 2, h = g.h
-        let flare = min(lerp(0, 10, clamp01(g.e * 2)), h / 3)        // concave curve into the screen edge
-        let radius = min(lerp(10, 30, clamp01(g.e)), h / 2.6, g.w / 2.6)
-        let d = radius * 1.28                                        // where the corner curve starts: longer than a circle's, so it eases in
-        let k: CGFloat = 0.72
-
+        let floor = m.totalH
         var path = Path()
-        path.move(to: CGPoint(x: l - flare, y: 0))
-        path.addQuadCurve(to: CGPoint(x: l, y: flare), control: CGPoint(x: l, y: 0))
-        path.addLine(to: CGPoint(x: l, y: h - d))
-        path.addCurve(to: CGPoint(x: l + d, y: h),
-                      control1: CGPoint(x: l, y: h - d + d * k), control2: CGPoint(x: l + d - d * k, y: h))
-        path.addLine(to: CGPoint(x: r - d, y: h))
-        path.addCurve(to: CGPoint(x: r, y: h - d),
-                      control1: CGPoint(x: r - d + d * k, y: h), control2: CGPoint(x: r, y: h - d + d * k))
-        path.addLine(to: CGPoint(x: r, y: flare))
-        path.addQuadCurve(to: CGPoint(x: r + flare, y: 0), control: CGPoint(x: r, y: 0))
-        if !outlineOnly { path.closeSubpath() }
+        if m.notchW > 0 && m.notchH > 0 {
+            path.addRoundedRect(in: CGRect(x: cx - m.notchW / 2, y: -10, width: m.notchW, height: m.notchH + 10),
+                                cornerSize: CGSize(width: 9, height: 9))
+        }
+        let spread = easeOut((t - 0.04) / 0.20)                      // puddle running out along the floor
+        let rise = smooth((t - 0.23) / 0.18)                         // level coming up to the top
+        // the drop, falling
+        let fall = easeIn(t / 0.05)
+        if t < 0.07 {
+            let y = lerp(m.notchH, floor - 7, fall)
+            let rr: CGFloat = 5
+            path.addEllipse(in: CGRect(x: cx - rr, y: y - rr * 1.2, width: rr * 2, height: rr * 2.4))
+        }
+        // the stream behind it, thinning out as the level reaches the notch
+        if t > 0.01 && rise < 0.98 {
+            let top = m.notchH - 2
+            let bottom = lerp(m.notchH, floor - 4, easeIn(t / 0.05))
+            let wdt = lerp(3.2, 1.4, clamp01(t / 0.45))
+            if bottom > top { path.addRect(CGRect(x: cx - wdt / 2, y: top, width: wdt, height: bottom - top)) }
+        }
+        // the liquid itself
+        if spread > 0 {
+            let hw = max(spread * m.bodyW / 2, 1)
+            let puddle = 9 + 13 * spread
+            let level = lerp(puddle, floor + 8, rise)
+            let flat = pow(rise, 0.55)                               // the lens flattens into a level surface as it rises
+            let amp = 4.5 * (1 - rise) * spread
+            var surface = Path()
+            let steps = 48
+            surface.move(to: CGPoint(x: cx - hw, y: floor + 2))
+            for i in 0...steps {
+                let u = CGFloat(i) / CGFloat(steps) * 2 - 1          // -1 … 1 across the puddle
+                let lens = (1 - u * u).squareRoot()
+                let profile = lerp(lens, 1, flat)
+                let wave = amp * sin(u * 5.2 + t * 16) * (1 - u * u)
+                surface.addLine(to: CGPoint(x: cx + u * hw, y: floor - level * profile + wave))
+            }
+            surface.addLine(to: CGPoint(x: cx + hw, y: floor + 2))
+            surface.closeSubpath()
+            let outline = bodyOutline(cx: cx, width: m.bodyW, height: floor, radius: 26)
+            path = path.union(surface.intersection(outline))
+        }
         return path
     }
 }
 
-/// The drop that leaves the notch first, and the thin stream behind it, until the body swallows them.
-struct NotchDrop: Shape {
-    var p: CGFloat
+/// The black liquid while the prompter closes. `u` is seconds since the close began.
+struct ClosingLiquid: Shape {
+    var u: CGFloat
     var m: StageMetrics
 
     func path(in rect: CGRect) -> Path {
-        var path = Path()
         let cx = rect.midX
-        let g = Reveal(p: p, m: m)
-        let bottom = g.h
-        let d = clamp01(p / 0.48)
-        guard d > 0 else { return path }
-        let fall = d * d                                             // accelerating, like something falling
-        let dropY = m.notchH - 4 + fall * min(m.bodyH * 0.6, 64)
-        let radius = 3 + 5 * sin(.pi * min(d * 1.15, 1))
-        guard dropY + radius > bottom + 0.5, radius > 0.2 else { return path }
-        let neck = lerp(9, 2.5, d)
-        path.addRoundedRect(in: CGRect(x: cx - neck / 2, y: bottom - 3, width: neck, height: max(dropY - bottom + 3, 0.1)),
-                            cornerSize: CGSize(width: neck / 2, height: neck / 2))
-        var drop = Path()
-        drop.addEllipse(in: CGRect(x: cx - radius, y: dropY - radius * 1.15, width: radius * 2, height: radius * 2.3))
-        return path.union(drop)
+        var path = Path()
+        if m.notchW > 0 && m.notchH > 0 {
+            path.addRoundedRect(in: CGRect(x: cx - m.notchW / 2, y: -10, width: m.notchW, height: m.notchH + 10),
+                                cornerSize: CGSize(width: 9, height: 9))
+        }
+        let narrow = smooth((u - 0.06) / 0.20)                       // sides come in, bottom rounds into a blob
+        let retract = easeIn((u - 0.24) / 0.13)                      // the blob is drawn back up into the notch
+        let blobW = max(m.notchW * 0.52, 60)
+        var w = lerp(m.bodyW, blobW, narrow)
+        var h = lerp(m.totalH, m.notchH + 46, pow(narrow, 1.6))
+        w = lerp(w, 12, retract)
+        h = lerp(h, m.notchH, retract)
+        guard u < 0.38, h > m.notchH + 0.5 else { return path }
+        let radius = lerp(26, w / 2, narrow)
+        return path.union(bodyOutline(cx: cx, width: w, height: h, radius: radius))
     }
 }
 
-/// Everything that is drawn in the panel, as a function of the reveal progress p.
+/// One shape for both directions, so switching between opening and closing never cross-fades.
+struct PrompterLiquid: Shape {
+    var t: CGFloat
+    var u: CGFloat
+    var closing: Bool
+    var m: StageMetrics
+
+    func path(in rect: CGRect) -> Path {
+        closing ? ClosingLiquid(u: u, m: m).path(in: rect) : OpeningLiquid(t: t, m: m).path(in: rect)
+    }
+}
+
+/// A soft band of colour resting on the floor of the prompter. It breathes slowly and lifts with the voice.
+struct ColourWave: View {
+    var m: StageMetrics
+    var level: CGFloat
+    var phase: Double
+
+    static let colors: [Color] = [
+        Color(red: 0.18, green: 0.78, blue: 0.72), Color(red: 0.30, green: 0.55, blue: 1.0),
+        Color(red: 0.62, green: 0.42, blue: 0.98), Color(red: 0.95, green: 0.42, blue: 0.72),
+        Color(red: 0.98, green: 0.62, blue: 0.30),
+    ]
+
+    private func curve(in size: CGSize, closed: Bool) -> Path {
+        let cx = size.width / 2
+        let l = cx - m.bodyW / 2 + 6, w = m.bodyW - 12
+        let base = m.totalH - 5
+        let amp = 24 + 26 * level
+        var p = Path()
+        let steps = 64
+        for i in 0...steps {
+            let u = CGFloat(i) / CGFloat(steps)
+            let envelope = sin(.pi * u)
+            let lift = 0.62 + 0.38 * sin(u * 5.6 + CGFloat(phase) * 0.9) * sin(u * 2.3 - CGFloat(phase) * 0.55)
+            let pt = CGPoint(x: l + u * w, y: base - amp * envelope * envelope * lift)
+            if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
+        }
+        if closed {
+            p.addLine(to: CGPoint(x: l + w, y: m.totalH + 4))
+            p.addLine(to: CGPoint(x: l, y: m.totalH + 4))
+            p.closeSubpath()
+        }
+        return p
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let gradient = LinearGradient(colors: Self.colors, startPoint: .leading, endPoint: .trailing)
+            ZStack {
+                curve(in: geo.size, closed: true).fill(gradient).blur(radius: 16).opacity(0.5 + 0.3 * Double(level))
+                curve(in: geo.size, closed: false).stroke(gradient, style: StrokeStyle(lineWidth: 5, lineCap: .round)).blur(radius: 5)
+                    .opacity(0.8)
+                curve(in: geo.size, closed: false).stroke(gradient, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+            }
+            .mask(bodyOutline(cx: geo.size.width / 2, width: m.bodyW, height: m.totalH, radius: 26).fill(Color.black))
+        }
+    }
+}
+
+/// Everything that is drawn in the panel, as a function of the progress p (0 closed … 1 open).
 struct NotchStage: View, Animatable {
     var p: CGFloat
+    var closing = false
     var metrics: StageMetrics
     @ObservedObject var model: Prompter
 
@@ -97,19 +193,22 @@ struct NotchStage: View, Animatable {
     }
 
     static let accent = Color(red: 0.49, green: 0.96, blue: 0.82)
-    static let glowColors: [Color] = [
-        Color(red: 0.49, green: 0.96, blue: 0.82), Color(red: 0.42, green: 0.66, blue: 1.0),
-        Color(red: 0.75, green: 0.52, blue: 0.99), Color(red: 0.49, green: 0.96, blue: 0.82),
-    ]
 
     var body: some View {
         let m = metrics
-        let content = smooth((p - 0.62) / 0.38)
+        let t = p * CGFloat(Motion.openDuration)                      // seconds into the opening
+        let u = (1 - p) * CGFloat(Motion.closeDuration)               // seconds into the closing
+        let words: CGFloat = closing ? 1 - smooth(u / 0.08) : smooth((t - 0.40) / 0.17)
+        let chrome: CGFloat = closing ? 1 - smooth(u / 0.06) : smooth((t - 0.56) / 0.14)
+        let colour: CGFloat = closing ? 1 - smooth((u - 0.03) / 0.12) : smooth((t - 0.05) / 0.10)
         let areaH = m.bodyH - 4 - 24
         ZStack(alignment: .top) {
-            if model.border { glow(open: smooth((p - 0.8) / 0.2)) }
-            NotchLiquid(p: p, m: m).fill(Color.black)
-            NotchDrop(p: p, m: m).fill(Color.black)
+            PrompterLiquid(t: t, u: u, closing: closing, m: m).fill(Color.black)
+            if model.border {
+                ColourWave(m: m, level: model.level, phase: model.phase)
+                    .mask(PrompterLiquid(t: t, u: u, closing: closing, m: m).fill(Color.black))
+                    .opacity(Double(colour))
+            }
             VStack(spacing: 0) {
                 Color.clear.frame(height: m.notchH + 4)
                 ZStack {
@@ -121,62 +220,43 @@ struct NotchStage: View, Animatable {
                             .frame(width: model.textWidth)
                     } else {
                         textArea(height: areaH)
-                            .mask(LinearGradient(stops: [.init(color: .clear, location: 0.0), .init(color: .black, location: 0.14),
-                                                         .init(color: .black, location: 0.80), .init(color: .clear, location: 0.98)],
+                            .mask(LinearGradient(stops: [.init(color: .clear, location: 0.0), .init(color: .black, location: 0.06),
+                                                         .init(color: .black, location: 0.9), .init(color: .clear, location: 1.0)],
                                                  startPoint: .top, endPoint: .bottom))
                     }
                 }
                 .frame(width: m.bodyW, height: areaH)
+                .opacity(Double(words))
                 footer.frame(width: m.bodyW - 48, height: 18, alignment: .center)
+                    .opacity(Double(chrome))
             }
             .frame(width: m.bodyW)
-            .opacity(Double(content))
-            .blur(radius: (1 - content) * 5)
-            .offset(y: (1 - content) * 10)
         }
         .frame(width: m.panelSize.width, height: m.panelSize.height, alignment: .top)
     }
 
-    private func glow(open: CGFloat) -> some View {
-        let lvl = model.level
-        let drift = CGFloat((sin(model.phase * 0.35) + 1) / 2)
-        let gradient = LinearGradient(colors: Self.glowColors,
-                                      startPoint: UnitPoint(x: -0.4 + drift * 0.8, y: 0),
-                                      endPoint: UnitPoint(x: 0.6 + drift * 0.8, y: 1))
-        let line = NotchLiquid(p: p, m: metrics, outlineOnly: true)
-        return ZStack {
-            line.stroke(gradient, style: StrokeStyle(lineWidth: 3 + 7 * lvl, lineCap: .round))
-                .blur(radius: 7 + 6 * lvl)
-                .opacity(Double(0.30 + 0.70 * lvl))
-            line.stroke(gradient, style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
-                .opacity(Double(0.45 + 0.55 * lvl))
-        }
-        // the glow belongs to the sides and the bottom; it fades out before it reaches the top of the screen
-        .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .clear, location: 0.10),
-                                     .init(color: .black, location: 0.42), .init(color: .black, location: 1)],
-                             startPoint: .top, endPoint: .bottom))
-        .opacity(Double(open))
-    }
-
     private func textArea(height H: CGFloat) -> some View {
         let lh = model.lineHeight
-        let centre = model.scrollY / lh
+        // The first three lines fill the prompter at the start and the last three at the end:
+        // the text only starts to move once the reading line has reached the middle row.
+        let upper = max(lh, model.maxScroll - lh)
+        let shownY = model.lines.count >= 3 ? min(max(model.scrollY, lh), upper) : model.maxScroll / 2
+        let centre = shownY / lh
         let half = Int(H / lh / 2) + 2
-        let shift: CGFloat = 0
         let first = max(0, Int(centre) - half)
         let last = min(model.lines.count - 1, Int(centre) + half)
         let indices = first <= last ? Array(first...last) : []
-        return ZStack(alignment: .top) {
+        return ZStack(alignment: .topLeading) {
             ForEach(indices, id: \.self) { i in
                 lineText(i)
                     .lineLimit(1)
                     .fixedSize()
-                    .frame(width: model.textWidth, height: lh)
+                    .frame(width: model.textWidth, height: lh, alignment: .leading)
                     .opacity(lineOpacity(i))
-                    .offset(y: H / 2 - lh / 2 + shift + CGFloat(i) * lh - model.scrollY)
+                    .offset(y: H / 2 - lh / 2 + CGFloat(i) * lh - shownY)
             }
         }
-        .frame(width: model.textWidth, height: H, alignment: .top)
+        .frame(width: model.textWidth, height: H, alignment: .topLeading)
         .clipped()
     }
 
@@ -184,21 +264,26 @@ struct NotchStage: View, Animatable {
     private func lineOpacity(_ i: Int) -> Double {
         if model.wordTracking { return 1 }
         let dist = CGFloat(i) - model.scrollY / model.lineHeight
-        return Double(dist < 0 ? lerp(1, 0.28, min(-dist, 1)) : lerp(1, 0.72, min(dist, 1)))
+        return Double(dist < 0 ? lerp(1, 0.34, min(-dist, 1)) : lerp(1, 0.86, min(dist, 1)))
     }
 
     private func lineText(_ i: Int) -> Text {
         let line = model.lines[i]
-        let font = Font.system(size: model.fontSize, weight: .medium, design: model.mono ? .monospaced : .default)
-        let dim = Color.white.opacity(0.30), plain = Color.white.opacity(0.92)
+        let font: Font
+        switch model.fontStyle {
+        case 2: font = .system(size: model.fontSize, weight: .medium, design: .monospaced)
+        case 1: font = .system(size: model.fontSize, weight: .semibold)
+        default: font = .system(size: model.fontSize, weight: .bold, design: .serif)
+        }
+        let dim = Color.white.opacity(0.34), plain = Color.white.opacity(0.95)
         var out = Text("")
-        for t in line.tokens {
-            let tok = model.tokens[t]
+        for tk in line.tokens {
+            let tok = model.tokens[tk]
             var color = Color.white
             if model.wordTracking {
-                color = t < model.currentToken ? dim : (t == model.currentToken ? Self.accent : plain)
+                color = tk < model.currentToken ? dim : (tk == model.currentToken ? Self.accent : plain)
             }
-            out = out + Text(tok.text + (tok.spaceAfter && t + 1 < line.tokens.upperBound ? " " : "")).foregroundColor(color)
+            out = out + Text(tok.text + (tok.spaceAfter && tk + 1 < line.tokens.upperBound ? " " : "")).foregroundColor(color)
         }
         return out.font(font)
     }
@@ -216,9 +301,10 @@ struct NotchStage: View, Animatable {
             } else {
                 Text("Paused")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.85))
+                    .foregroundColor(.white.opacity(0.9))
                     .padding(.horizontal, 9).padding(.vertical, 3)
-                    .background(Capsule().fill(Color.white.opacity(0.14)))
+                    .background(Capsule().fill(Color.black.opacity(0.55)))
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.18)))
                     .opacity(showPaused ? 1 : 0)
                     .scaleEffect(showPaused ? 1 : 0.86)
                     .animation(.spring(duration: 0.3, bounce: 0.2), value: showPaused)
@@ -239,11 +325,10 @@ struct NotchStage: View, Animatable {
             }
         }
         .frame(width: 22, height: 16)
-        .help(model.voiceState == .pace ? "Scrolling while you speak (word tracking is not available on-device for this language)" : "Listening")
     }
 }
 
-/// Feeds the model into the animatable stage and chooses the open/close motion.
+/// Feeds the model into the animatable stage and runs the open/close clock.
 struct PrompterRoot: View {
     @ObservedObject var model: Prompter
     var metrics: StageMetrics
@@ -255,8 +340,9 @@ struct PrompterRoot: View {
                 .opacity(model.shown ? 1 : 0)
                 .animation(.easeInOut(duration: 0.2), value: model.shown)
         } else {
-            NotchStage(p: model.shown ? 1 : 0, metrics: metrics, model: model)
-                .animation(model.shown ? .spring(duration: 0.62, bounce: 0.24) : .spring(duration: 0.4, bounce: 0), value: model.shown)
+            // linear in time: the easing of each stage lives in the shapes themselves
+            NotchStage(p: model.shown ? 1 : 0, closing: !model.shown, metrics: metrics, model: model)
+                .animation(.linear(duration: model.shown ? Motion.openDuration : Motion.closeDuration), value: model.shown)
         }
     }
 }
