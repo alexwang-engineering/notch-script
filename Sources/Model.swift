@@ -162,11 +162,14 @@ final class Prompter: ObservableObject {
     @Published var shown = false
     @Published var paused = false
     @Published var hovering = false
-    @Published var level: CGFloat = 0
+    @Published var level: CGFloat = 0        // eased every frame from rawLevel, so the glow moves fluidly
+    var rawLevel: CGFloat = 0
     @Published var voiceState: VoiceState = .off
     var phase: Double = 0
     private var unitPos = 0
     private var lastSpoke: TimeInterval = 0
+    private var velocity: Double = 0         // points per second, eased so starts and stops are never abrupt
+    private var followVelocity: Double = 0
 
     // settings
     @Published var fontSize: CGFloat { didSet { d.set(Double(fontSize), forKey: "fontSize"); rebuild(resetPosition: false) } }
@@ -213,7 +216,6 @@ final class Prompter: ObservableObject {
     var bodyHeight: CGFloat { visibleLines * lineHeight + 16 + 34 }
     var nsFont: NSFont {
         let base = NSFont.systemFont(ofSize: fontSize, weight: .medium)
-        if let desc = base.fontDescriptor.withDesign(.rounded), let f = NSFont(descriptor: desc, size: fontSize) { return f }
         return base
     }
 
@@ -261,7 +263,7 @@ final class Prompter: ObservableObject {
     var centreLine: Int { Int((scrollY / max(lineHeight, 1)).rounded()) }
     var wordTracking: Bool { voiceState == .following }
 
-    func restart() { scrollY = 0; currentToken = 0; unitPos = 0; paused = false }
+    func restart() { scrollY = 0; currentToken = 0; unitPos = 0; paused = false; velocity = 0; followVelocity = 0 }
 
     func nudge(by points: CGFloat) {
         scrollY = min(max(scrollY + points, 0), maxScroll)
@@ -275,19 +277,33 @@ final class Prompter: ObservableObject {
 
     func tick(dt: Double, now: TimeInterval) {
         phase += dt
+        let eased = level + (rawLevel - level) * CGFloat(1 - exp(-dt * (rawLevel > level ? 22 : 9)))
+        if abs(eased - level) > 0.002 { level = eased } else if rawLevel == 0 && level != 0 && level < 0.004 { level = 0 }
         guard shown, !lines.isEmpty else { return }
-        switch voiceState {
-        case .following:
+        var y = Double(scrollY)
+        if voiceState == .following {
+            // critically damped spring towards the line being spoken: no overshoot, no sudden start
             let line = currentToken < lineOfToken.count ? lineOfToken[currentToken] : lines.count - 1
-            let target = CGFloat(line) * lineHeight
-            scrollY += (target - scrollY) * CGFloat(1 - exp(-dt * 5))
-        case .pace:
-            if level > 0.10 { lastSpoke = now }
-            if now - lastSpoke < 0.45 && !paused { scrollY += CGFloat(speed * dt) }
-        default:
-            if !paused && !hovering { scrollY += CGFloat(speed * dt) }
+            let target = Double(CGFloat(line) * lineHeight)
+            let k = 46.0, c = 2 * k.squareRoot()
+            followVelocity += (k * (target - y) - c * followVelocity) * dt
+            y += followVelocity * dt
+            velocity = followVelocity
+        } else {
+            var wanted = 0.0
+            if voiceState == .pace {
+                if rawLevel > 0.10 { lastSpoke = now }
+                if now - lastSpoke < 0.45 && !paused { wanted = speed }
+            } else if !paused && !hovering {
+                wanted = speed
+            }
+            velocity += (wanted - velocity) * (1 - exp(-dt / 0.14))
+            if abs(velocity) < 0.01 && wanted == 0 { velocity = 0 }
+            y += velocity * dt
+            followVelocity = velocity
         }
-        scrollY = min(max(scrollY, 0), maxScroll)
+        let clamped = CGFloat(min(max(y, 0), Double(maxScroll)))
+        if clamped != scrollY { scrollY = clamped }
     }
 
     /// Called with everything recognised so far in the current utterance.

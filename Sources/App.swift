@@ -122,7 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private lazy var editor = EditorController(model: model)
     private let voice = VoiceFollower()
-    private var timer: Timer?
+    private var link: CADisplayLink?
     private var lastTick = CACurrentMediaTime()
     private var readingKeys: [UInt32] = []
     private var scrollMonitor: Any?
@@ -136,7 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         HotKeys.shared.register(key: kVK_Space) { [weak self] in self?.toggle() }
 
-        voice.onLevel = { [weak self] v in self?.model.level = v }
+        voice.onLevel = { [weak self] v in self?.model.rawLevel = v }
         voice.onHeard = { [weak self] keys in self?.model.heard(keys) }
         voice.onState = { [weak self] s in self?.model.voiceState = s }
 
@@ -158,22 +158,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        func add(_ title: String, _ sel: Selector, key: String = "", on: Bool? = nil, enabled: Bool = true) {
-            let item = NSMenuItem(title: title, action: enabled ? sel : nil, keyEquivalent: key)
+        let ctrlOpt: NSEvent.ModifierFlags = [.control, .option]
+        let up = String(UnicodeScalar(NSUpArrowFunctionKey)!), down = String(UnicodeScalar(NSDownArrowFunctionKey)!)
+        func add(_ title: String, _ sel: Selector, key: String = "", mods: NSEvent.ModifierFlags = [.command], on: Bool? = nil) {
+            let item = NSMenuItem(title: title, action: sel, keyEquivalent: key)
+            item.keyEquivalentModifierMask = mods
             item.target = self
             if let on { item.state = on ? .on : .off }
             menu.addItem(item)
         }
-        add(model.shown ? "Hide Prompter   ⌃⌥Space" : "Show Prompter   ⌃⌥Space", #selector(toggleAction))
+        add(model.shown ? "Hide Prompter" : "Show Prompter", #selector(toggleAction), key: " ", mods: ctrlOpt)
         add("Edit Script…", #selector(editAction))
-        add("Back to Start   ⌃⌥R", #selector(restartAction))
+        add(model.paused ? "Resume" : "Pause", #selector(pauseAction), key: "p", mods: ctrlOpt)
+        add("Back to Start", #selector(restartAction), key: "r", mods: ctrlOpt)
         menu.addItem(.separator())
         add("Follow My Voice", #selector(voiceAction), on: model.voiceFollow)
         add("Hide from Screen Sharing", #selector(ghostAction), on: model.ghost)
         add("Voice Glow Border", #selector(borderAction), on: model.border)
         menu.addItem(.separator())
-        add("Faster   ⌃⌥↑", #selector(fasterAction))
-        add("Slower   ⌃⌥↓", #selector(slowerAction))
+        add("Faster", #selector(fasterAction), key: up, mods: ctrlOpt)
+        add("Slower", #selector(slowerAction), key: down, mods: ctrlOpt)
         add("Larger Text", #selector(largerAction))
         add("Smaller Text", #selector(smallerAction))
         let size = NSMenuItem(title: "Prompter Size", action: nil, keyEquivalent: "")
@@ -192,6 +196,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleAction() { toggle() }
     @objc private func editAction() { editor.show() }
     @objc private func restartAction() { model.restart() }
+    @objc private func pauseAction() { model.paused.toggle() }
     @objc private func voiceAction() {
         model.voiceFollow.toggle()
         if model.shown { model.voiceFollow ? startVoice() : voice.stop() }
@@ -266,15 +271,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.orderFrontRegardless()
         DispatchQueue.main.async { self.model.shown = true }
         lastTick = CACurrentMediaTime()
-        if timer == nil {
-            let t = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
-                guard let self else { return }
-                let now = CACurrentMediaTime()
-                self.model.tick(dt: min(now - self.lastTick, 0.1), now: now)
-                self.lastTick = now
-            }
-            RunLoop.main.add(t, forMode: .common)
-            timer = t
+        if link == nil {
+            // driven by the display's own refresh (60 or 120 Hz), so every frame lands on a screen refresh
+            let l = panel.displayLink(target: self, selector: #selector(frame(_:)))
+            l.add(to: .main, forMode: .common)
+            link = l
         }
         if model.voiceFollow { startVoice() }
         if readingKeys.isEmpty {
@@ -295,8 +296,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             guard let self, !self.model.shown else { return }
             self.panel?.orderOut(nil)
-            self.timer?.invalidate(); self.timer = nil
+            self.link?.invalidate(); self.link = nil
         }
+    }
+
+    @objc private func frame(_ link: CADisplayLink) {
+        let now = link.targetTimestamp
+        model.tick(dt: min(max(now - lastTick, 0), 0.1), now: now)
+        lastTick = now
     }
 
     private func startVoice() { voice.start(locale: ScriptParser.speechLocale(for: model.script)) }
@@ -322,7 +329,7 @@ enum Preview {
             try? png.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name + ".png"))
         }
         for (i, p) in [0.0, 0.15, 0.3, 0.42, 0.55, 0.75, 1.0].enumerated() {
-            shot("open-\(i)", CGFloat(p)) { model.scrollY = model.lineHeight; model.level = 0.2 }
+            shot("open-\(i)", CGFloat(p)) { model.scrollY = model.lineHeight * 1.4; model.level = 0.2 }
         }
         shot("manual", 1) { model.scrollY = model.lineHeight * 2; model.level = 0; model.hovering = true }
         shot("voice-loud", 1) {

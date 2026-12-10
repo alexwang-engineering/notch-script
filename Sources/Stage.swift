@@ -102,7 +102,7 @@ struct NotchStage: View, Animatable {
                 ZStack {
                     if model.lines.isEmpty {
                         Text("No script yet. Choose Edit Script… from the menu bar icon.")
-                            .font(.system(size: 12, weight: .medium, design: .rounded))
+                            .font(.system(size: 12, weight: .medium))
                             .foregroundColor(.white.opacity(0.5))
                             .multilineTextAlignment(.center)
                             .frame(width: model.textWidth)
@@ -118,7 +118,8 @@ struct NotchStage: View, Animatable {
             }
             .frame(width: m.bodyW)
             .opacity(Double(content))
-            .offset(y: (1 - content) * 12)
+            .blur(radius: (1 - content) * 5)
+            .offset(y: (1 - content) * 10)
         }
         .frame(width: m.panelSize.width, height: m.panelSize.height, alignment: .top)
     }
@@ -153,6 +154,7 @@ struct NotchStage: View, Animatable {
                     .lineLimit(1)
                     .fixedSize()
                     .frame(width: model.textWidth, height: lh)
+                    .opacity(lineOpacity(i))
                     .offset(y: H / 2 - lh / 2 + CGFloat(i) * lh - model.scrollY)
             }
         }
@@ -160,39 +162,48 @@ struct NotchStage: View, Animatable {
         .clipped()
     }
 
+    /// Brightness of a line from its distance to the reading line: continuous, so nothing pops as it scrolls.
+    private func lineOpacity(_ i: Int) -> Double {
+        if model.wordTracking { return 1 }
+        let dist = CGFloat(i) - model.scrollY / model.lineHeight
+        return Double(dist < 0 ? lerp(1, 0.28, min(-dist, 1)) : lerp(1, 0.72, min(dist, 1)))
+    }
+
     private func lineText(_ i: Int) -> Text {
         let line = model.lines[i]
-        let font = Font.system(size: model.fontSize, weight: .medium, design: .rounded)
+        let font = Font.system(size: model.fontSize, weight: .medium)
         let dim = Color.white.opacity(0.30), plain = Color.white.opacity(0.92)
         var out = Text("")
         for t in line.tokens {
             let tok = model.tokens[t]
-            let color: Color
+            var color = Color.white
             if model.wordTracking {
                 color = t < model.currentToken ? dim : (t == model.currentToken ? Self.accent : plain)
-            } else {
-                let c = model.centreLine
-                color = i < c ? dim : (i == c ? Color.white : plain.opacity(0.8))
             }
             out = out + Text(tok.text + (tok.spaceAfter && t + 1 < line.tokens.upperBound ? " " : "")).foregroundColor(color)
         }
         return out.font(font)
     }
 
+    private var showPaused: Bool { (model.paused || model.hovering) && !model.wordTracking && !model.lines.isEmpty }
+
     @ViewBuilder private var footer: some View {
         HStack(alignment: .center) {
             voiceBars
             Spacer()
             if case .denied(let why) = model.voiceState {
-                Text(why).font(.system(size: 10, weight: .medium, design: .rounded)).foregroundColor(.orange)
+                Text(why).font(.system(size: 10, weight: .medium)).foregroundColor(.orange)
                     .multilineTextAlignment(.center).lineLimit(2)
                 Spacer()
-            } else if (model.paused || model.hovering) && !model.wordTracking && !model.lines.isEmpty {
+            } else {
                 Text("Paused")
-                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundColor(.white.opacity(0.85))
                     .padding(.horizontal, 9).padding(.vertical, 3)
                     .background(Capsule().fill(Color.white.opacity(0.14)))
+                    .opacity(showPaused ? 1 : 0)
+                    .scaleEffect(showPaused ? 1 : 0.86)
+                    .animation(.spring(duration: 0.3, bounce: 0.2), value: showPaused)
                 Spacer()
             }
             Color.clear.frame(width: 22, height: 1)
@@ -227,7 +238,7 @@ struct PrompterRoot: View {
                 .animation(.easeInOut(duration: 0.2), value: model.shown)
         } else {
             NotchStage(p: model.shown ? 1 : 0, metrics: metrics, model: model)
-                .animation(model.shown ? .spring(response: 0.62, dampingFraction: 0.74) : .easeIn(duration: 0.34), value: model.shown)
+                .animation(model.shown ? .spring(duration: 0.62, bounce: 0.24) : .spring(duration: 0.4, bounce: 0), value: model.shown)
         }
     }
 }
