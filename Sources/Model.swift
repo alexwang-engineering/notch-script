@@ -148,6 +148,13 @@ enum ScriptParser {
     }
 }
 
+/// The values that change every frame while the prompter is open.
+final class LiveState: ObservableObject {
+    @Published var scrollY: CGFloat = 0
+    @Published var level: CGFloat = 0
+    @Published var phase: Double = 0
+}
+
 final class Prompter: ObservableObject {
     // script and layout
     @Published var script: String = "" { didSet { if script != oldValue { rebuild(resetPosition: false); saveScript() } } }
@@ -157,17 +164,20 @@ final class Prompter: ObservableObject {
     private var lineOfToken: [Int] = []
 
     // live state
-    @Published var scrollY: CGFloat = 0
+    /// Values that change on every frame live in `live`, so only the few views that draw them redraw each
+    /// frame; the glass, the liquid and the rest of the prompter stay still while the text moves.
+    let live = LiveState()
+    var scrollY: CGFloat = 0 { didSet { if live.scrollY != scrollY { live.scrollY = scrollY } } }
     @Published var currentToken = 0
     @Published var shown = false
     /// true for the one frame in which the prompter vanishes without its closing animation (restart)
     @Published var instantCut = false
     @Published var paused = false
     @Published var hovering = false
-    @Published var level: CGFloat = 0        // eased every frame from rawLevel, so the glow moves fluidly
+    var level: CGFloat = 0 { didSet { if live.level != level { live.level = level } } }   // eased every frame from rawLevel
     var rawLevel: CGFloat = 0
     @Published var voiceState: VoiceState = .off
-    var phase: Double = 0
+    var phase: Double = 0 { didSet { live.phase = phase } }
     var elapsed: Double = 0                       // seconds the prompter has been open
     @Published var elapsedSeconds = 0
     var onHome: (() -> Void)?
@@ -298,7 +308,19 @@ final class Prompter: ObservableObject {
         }
     }
 
+    /// Goes up whenever the lines are rebuilt, so views know the text itself changed.
+    private(set) var layoutRevision = 0
+
+    /// Everything that changes how the lines look, folded into one number.
+    var styleKey: Int {
+        var h = Hasher()
+        h.combine(layoutRevision); h.combine(fontStyle); h.combine(fontSize); h.combine(textColor)
+        h.combine(memorize); h.combine(rtl); h.combine(wordTracking); h.combine(textWidth)
+        return h.finalize()
+    }
+
     func rebuild(resetPosition: Bool) {
+        layoutRevision += 1
         let oldLine = lines.isEmpty ? 0 : Int((scrollY / max(lineHeight, 1)).rounded())
         let oldToken = oldLine < lines.count ? lines[oldLine].tokens.lowerBound : 0
         tokens = ScriptParser.tokens(script)

@@ -350,6 +350,85 @@ extension View {
     }
 }
 
+/// The colour wave, redrawn every frame on its own so nothing else has to be.
+struct WaveLayer: View {
+    var m: StageMetrics
+    @ObservedObject var live: LiveState
+    var body: some View { ColourWave(m: m, level: live.level, phase: live.phase) }
+}
+
+/// The script text. Only this view follows the scroll position each frame; the lines themselves are a
+/// separate block that is rebuilt only when a different set of lines comes into view or a setting changes,
+/// so moving the text is a cheap offset rather than a fresh layout.
+struct ScrollingText: View {
+    @ObservedObject var model: Prompter
+    @ObservedObject var live: LiveState
+    var H: CGFloat
+
+    var body: some View {
+        let lh = model.lineHeight
+        // The first lines fill the prompter at the start and the last ones at the end:
+        // the text only starts to move once the reading line has reached the middle row.
+        let k = CGFloat(Int((model.visibleLines - 1) / 2))          // lines shown above the reading line
+        // with an even number of lines the reading line sits half a line low, so every line shown is whole
+        let evenShift: CGFloat = Int(model.visibleLines) % 2 == 0 ? lh / 2 : 0
+        let upper = max(k * lh, model.maxScroll - k * lh)
+        let shownY = model.lines.count >= Int(model.visibleLines) ? min(max(live.scrollY, k * lh), upper) : model.maxScroll / 2
+        let centre = shownY / lh
+        let half = Int(H / lh / 2) + 2
+        // the set of lines kept ready moves in steps of four, so new lines are prepared rarely and a few at a time
+        let first = max(0, ((Int(centre) - half) / 4) * 4 - (Int(centre) - half < 0 ? 0 : 0))
+        let last = min(model.lines.count - 1, first + 2 * half + 4)
+        let dy = H / 2 - lh / 2 + evenShift + CGFloat(first) * lh - shownY
+        LinesBlock(model: model, first: first, last: last, token: model.currentToken, style: model.styleKey, lh: lh)
+            .equatable()
+            // moved by fractions of a pixel at render time: a whole-pixel offset made the text step
+            // 2-2-2-3 pixels per frame, which reads as a faint judder
+            .visualEffect { content, _ in content.offset(y: dy) }
+            .environment(\.layoutDirection, model.rtl ? .rightToLeft : .leftToRight)
+            // (no animation on the word being read: re-animating the block several times a second kept it
+            // re-rendering on whole pixels, which brought the stepping back while following a voice)
+            .animation(Motion.ui(.smooth(duration: 0.35)), value: model.textColor)
+            .animation(Motion.ui(.smooth(duration: 0.4)), value: model.memorize)
+            .animation(Motion.ui(.smooth(duration: 0.3)), value: model.fontStyle)
+            .frame(width: model.textWidth, height: H, alignment: .topLeading)
+            // clip top and bottom only: while the prompter springs to a new width the text is never cut at the sides
+            .mask(Rectangle().frame(width: model.textWidth + 240, height: H))
+    }
+}
+
+/// Lines first…last, stacked; the scrolling view moves the whole block.
+struct LinesBlock: View, Equatable {
+    let model: Prompter
+    let first: Int
+    let last: Int
+    let token: Int
+    let style: Int
+    let lh: CGFloat
+
+    static func == (a: LinesBlock, b: LinesBlock) -> Bool {
+        a.first == b.first && a.last == b.last && a.token == b.token && a.style == b.style && a.lh == b.lh && a.model === b.model
+    }
+
+    var body: some View {
+        // a real stack (not offsets), so the block has its full height when it is drawn into a layer
+        VStack(alignment: .leading, spacing: 0) {
+            if first <= last {
+                ForEach(first...last, id: \.self) { i in
+                    NotchStage.lineText(model, i)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .frame(width: model.textWidth, height: lh, alignment: model.rtl ? .trailing : .leading)
+                        // each line is drawn into its own layer once and reused while it stays in view
+                        .drawingGroup()
+                }
+            }
+        }
+        .contentTransition(.interpolate)
+        .frame(width: model.textWidth, alignment: .topLeading)
+    }
+}
+
 /// The ribbon of colour lying along the floor of the prompter. Quiet, it is a faint line with a gentle hump;
 /// with the voice, the hump lifts and the light spreads into the black above it.
 struct ColourWave: View {
@@ -545,13 +624,15 @@ struct NotchStage: View, Animatable {
         let cx = m.panelSize.width / 2
         // with glass on, the black liquid hands over to Liquid Glass once it has settled, and takes back over
         // before it drains away again, so the pour and the drain keep their shape
-        let glassAmt: CGFloat = !model.glass ? 0 : (closing ? 1 - clamp01(F / 4) : smooth((F - 40) / 9))
+        // The glass sits underneath at full strength while the black liquid on top fades out (opening) or back in
+        // (closing). Nothing fades the glass itself, so the hand-over never turns see-through.
+        let glassAmt: CGFloat = !model.glass ? 0 : (closing ? 1 - smooth(F / 6) : smooth((F - 40) / 10))
+        let glassUnder = model.glass && (closing ? F < 6.5 : F >= 39.5)
         ZStack(alignment: .top) {
-            if glassAmt > 0.001 {
+            if glassUnder {
                 Color.clear
                     .frame(width: m.panelSize.width, height: m.panelSize.height)
-                    .darkGlass(in: OutlineShape(m: m), tint: 0.34)
-                    .opacity(Double(glassAmt))
+                    .darkGlass(in: liquid, tint: 0.34)          // follows the liquid while it moves
             }
             LiquidInk(shape: liquid, size: m.panelSize, color: Color(red: 0.016, green: 0.018, blue: 0.028))
                 .opacity(Double(1 - glassAmt))
@@ -568,7 +649,7 @@ struct NotchStage: View, Animatable {
             .mask(LiquidInk(shape: liquid, size: m.panelSize, color: .black))
             .opacity(Double(finish))
             if model.border {
-                ColourWave(m: m, level: model.level, phase: model.phase)
+                WaveLayer(m: m, live: model.live)
                     .mask(LiquidInk(shape: liquid, size: m.panelSize, color: .black))
                     .opacity(Double(colour))
             }
@@ -609,37 +690,7 @@ struct NotchStage: View, Animatable {
     }
 
     private func textArea(height H: CGFloat) -> some View {
-        let lh = model.lineHeight
-        // The first three lines fill the prompter at the start and the last three at the end:
-        // the text only starts to move once the reading line has reached the middle row.
-        let k = CGFloat(Int((model.visibleLines - 1) / 2))          // lines shown above the reading line
-        // with an even number of lines the reading line sits half a line low, so every line shown is whole
-        let evenShift: CGFloat = Int(model.visibleLines) % 2 == 0 ? lh / 2 : 0
-        let upper = max(k * lh, model.maxScroll - k * lh)
-        let shownY = model.lines.count >= Int(model.visibleLines) ? min(max(model.scrollY, k * lh), upper) : model.maxScroll / 2
-        let centre = shownY / lh
-        let half = Int(H / lh / 2) + 2
-        let first = max(0, Int(centre) - half)
-        let last = min(model.lines.count - 1, Int(centre) + half)
-        let indices = first <= last ? Array(first...last) : []
-        return ZStack(alignment: .topLeading) {
-            ForEach(indices, id: \.self) { i in
-                lineText(i)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .frame(width: model.textWidth, height: lh, alignment: model.rtl ? .trailing : .leading)
-                    .offset(y: H / 2 - lh / 2 + evenShift + CGFloat(i) * lh - shownY)
-            }
-        }
-        .environment(\.layoutDirection, model.rtl ? .rightToLeft : .leftToRight)
-        .contentTransition(.interpolate)
-        .animation(Motion.ui(.easeOut(duration: 0.18)), value: model.currentToken)
-        .animation(Motion.ui(.smooth(duration: 0.35)), value: model.textColor)
-        .animation(Motion.ui(.smooth(duration: 0.4)), value: model.memorize)
-        .animation(Motion.ui(.smooth(duration: 0.3)), value: model.fontStyle)
-        .frame(width: model.textWidth, height: H, alignment: .topLeading)
-        // clip top and bottom only: while the prompter springs to a new width the text is never cut at the sides
-        .mask(Rectangle().frame(width: model.textWidth + 240, height: H))
+        ScrollingText(model: model, live: model.live, H: H)
     }
 
     /// Live captions of what the Mac is playing, newest words at the bottom.
@@ -664,7 +715,7 @@ struct NotchStage: View, Animatable {
         .padding(.bottom, 6)
     }
 
-    private func lineText(_ i: Int) -> Text {
+    static func lineText(_ model: Prompter, _ i: Int) -> Text {
         let line = model.lines[i]
         let font: Font
         switch model.fontStyle {

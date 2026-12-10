@@ -6,24 +6,30 @@ import AppKit
 /// It never takes clicks, so whatever is underneath stays usable.
 struct ProgressWidget: View {
     @ObservedObject var model: Prompter
-
     static let size = CGSize(width: 300, height: 128)
+
+    var body: some View { Content(model: model, live: model.live) }
+}
+
+private struct Content: View {
+    @ObservedObject var model: Prompter
+    @ObservedObject var live: LiveState
 
     var body: some View {
         let shown = model.shown && model.widget
         HStack(spacing: 0) {
-            ring(value: model.progress, color: .green, symbol: "text.alignleft",
-                 label: "\(Int((model.progress * 100).rounded()))%", caption: "Read")
+            ring(value: progress, color: .green, symbol: "text.alignleft",
+                 label: "\(Int((progress * 100).rounded()))%", caption: "Read")
             ring(value: timeFraction, color: model.elapsedSeconds > model.targetSeconds && model.targetSeconds > 0 ? .orange : .blue,
                  symbol: model.targetMinutes > 0 ? "timer" : "clock",
                  label: model.targetMinutes > 0 ? countdown : clock(model.elapsedSeconds),
                  caption: model.targetMinutes > 0 ? "left of \(clock(model.targetSeconds))" : "of \(clock(model.targetSeconds))")
-            ring(value: model.voiceFollow ? Double(min(model.level, 1)) : 0, color: .purple,
+            ring(value: model.voiceFollow ? Double(min(live.level, 1)) : 0, color: .purple,
                  symbol: model.voiceFollow ? "waveform" : "mic.slash",
                  label: model.voiceFollow ? voiceWord : "Off", caption: "Voice")
         }
         .padding(.horizontal, 14).padding(.vertical, 16)
-        .frame(width: Self.size.width, height: Self.size.height)
+        .frame(width: ProgressWidget.size.width, height: ProgressWidget.size.height)
         .darkGlass(in: RoundedRectangle(cornerRadius: 26, style: .continuous), tint: 0.28)
         .environment(\.colorScheme, .dark)
         // rises into place as the prompter opens, sinks away as it closes
@@ -31,9 +37,11 @@ struct ProgressWidget: View {
         .offset(y: shown ? 0 : -10)
         .opacity(shown ? 1 : 0)
         .animation(.spring(response: 0.42, dampingFraction: 0.82), value: shown)
-        .frame(width: Self.size.width + 24, height: Self.size.height + 24)
+        .frame(width: ProgressWidget.size.width + 24, height: ProgressWidget.size.height + 24)
         .accessibilityElement(children: .combine)
     }
+
+    private var progress: Double { model.maxScroll > 0 ? Double(min(max(live.scrollY / model.maxScroll, 0), 1)) : 0 }
 
     private var timeFraction: Double {
         let total = model.targetSeconds
