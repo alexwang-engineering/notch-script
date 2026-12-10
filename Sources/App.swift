@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import SwiftUI
+import AVFoundation
 import Combine
 import Speech
 
@@ -643,7 +644,7 @@ final class EditorController: NSObject {
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let model: Prompter = {
-        let testing = SelfTest.dir != nil || SelfTest.speechArgs != nil || CommandLine.arguments.contains("--windowshot")
+        let testing = SelfTest.dir != nil || SelfTest.speechArgs != nil || SelfTest.liveArgs != nil || CommandLine.arguments.contains("--windowshot")
         guard testing else { return Prompter() }
         // test runs use the default settings and never touch the user's own
         let suite = "com.alexwang.notchscript.selftest"
@@ -763,6 +764,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if SelfTest.dir != nil { SelfTest.run(self); return }
         if SelfTest.speechArgs != nil { SelfTest.runSpeech(self); return }
+        if SelfTest.liveArgs != nil { SelfTest.runLive(self); return }
         editor.show()
         if let i = CommandLine.arguments.firstIndex(of: "--windowshot"), i + 1 < CommandLine.arguments.count {
             let out = CommandLine.arguments[i + 1]
@@ -776,7 +778,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationWillTerminate(_ notification: Notification) {
-        if SelfTest.dir == nil && SelfTest.speechArgs == nil { library.flush() }
+        if SelfTest.dir == nil && SelfTest.speechArgs == nil && SelfTest.liveArgs == nil { library.flush() }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -987,7 +989,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             panel = p
         }
         guard let panel else { return }
-        panel.sharingType = model.ghost && SelfTest.dir == nil ? .none : .readOnly   // a self-test run may be screen-recorded
+        panel.sharingType = model.ghost && SelfTest.dir == nil && SelfTest.liveArgs == nil ? .none : .readOnly   // a self-test run may be screen-recorded
         // one hosting view for as long as the notch is the same: size changes then animate inside it,
         // and the open animation always has a rendered start state
         if hostedMetrics?.notchW != metrics.notchW || hostedMetrics?.notchH != metrics.notchH || panel.contentView == nil {
@@ -1061,7 +1063,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.elapsed = 0
         model.elapsedSeconds = 0
         relayout()
-        if model.widget, let screen = targetScreen() { widgetPanel.place(on: screen, ghost: model.ghost && SelfTest.dir == nil) }
+        if model.widget, let screen = targetScreen() { widgetPanel.place(on: screen, ghost: model.ghost && SelfTest.dir == nil && SelfTest.liveArgs == nil) }
         guard let panel else { return }
         panel.orderFrontRegardless()
         panel.displayIfNeeded()
@@ -1110,7 +1112,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         lastTick = now
     }
 
-    private func startVoice() { voice.start(locale: ScriptParser.speechLocale(for: model.script)) }
+    private func startVoice() {
+        if let live = SelfTest.liveArgs {
+            voice.startFile(url: URL(fileURLWithPath: live.audio), locale: ScriptParser.speechLocale(for: model.script))
+        } else {
+            voice.start(locale: ScriptParser.speechLocale(for: model.script))
+        }
+    }
+    var voiceForTest: VoiceFollower { voice }
 }
 
 // MARK: - Offline preview (renders the stage to PNG files without showing any window)
@@ -1171,11 +1180,61 @@ enum SelfTest {
         return nil
     }()
     static var recording = false
+    /// --livetest audio out.json: the real prompter following a spoken audio file in real time
+    static var liveArgs: (audio: String, out: String)? = {
+        let a = CommandLine.arguments
+        if let i = a.firstIndex(of: "--livetest"), i + 2 < a.count { return (a[i + 1], a[i + 2]) }
+        return nil
+    }()
     static var speechArgs: (audio: String, out: String)? = {
         let a = CommandLine.arguments
         if let i = a.firstIndex(of: "--speechtest"), i + 2 < a.count { return (a[i + 1], a[i + 2]) }
         return nil
     }()
+
+    /// The whole app in real time: prompter open, voice-follow on, audio from a file instead of the microphone.
+    /// Records when each word became current against when it ended in the audio, and every frame time.
+    static func runLive(_ app: AppDelegate) {
+        guard let args = liveArgs else { return }
+        let m = app.model
+        m.script = script
+        m.rebuild(resetPosition: true)
+        m.voiceFollow = true
+        var advances: [[Double]] = []          // [wall seconds, audio end seconds, token before, token after]
+        let t0 = CACurrentMediaTime()
+        var audioStart = -1.0
+        app.voiceForTest.onAudioStart = { audioStart = CACurrentMediaTime() - t0 }
+        app.voiceForTest.onHeardAt = { _, audioEnd in
+            // runs right after the matcher has moved (onHeard is called first)
+            let tok = Double(m.currentToken)
+            if let last = advances.last, last[3] == tok { return }
+            advances.append([CACurrentMediaTime() - t0, audioEnd, advances.last?[3] ?? 0, tok])
+        }
+        recording = true
+        app.toggle()
+        func finish() {
+            recording = false
+            var report: [String: Any] = [:]
+            report["frames"] = app.frameIntervals.count
+            let d = zip(app.frameIntervals.dropFirst(), app.frameIntervals).map { $0 - $1 }.sorted()
+            if d.count > 10 {
+                report["frameMedianMs"] = (d[d.count / 2] * 1e5).rounded() / 100
+                report["frameMaxMs"] = ((d.last ?? 0) * 1e5).rounded() / 100
+                report["lateFrames"] = d.filter { $0 > d[d.count / 2] * 1.5 }.count
+            }
+            report["advances"] = advances
+            report["audioStart"] = audioStart
+            report["tokenReached"] = m.currentToken
+            report["tokens"] = m.tokens.count
+            if let data = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]) {
+                try? data.write(to: URL(fileURLWithPath: args.out))
+            }
+            NSApp.terminate(nil)
+        }
+        // the audio file sets the length; stop a little after it
+        let seconds = (try? AVAudioFile(forReading: URL(fileURLWithPath: args.audio))).map { Double($0.length) / $0.processingFormat.sampleRate } ?? 30
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds + 4) { finish() }
+    }
 
     /// Real on-device recognition of a spoken audio file, fed through the same matcher the microphone uses.
     static func runSpeech(_ app: AppDelegate) {
@@ -1214,6 +1273,9 @@ enum SelfTest {
                         }
                         if error != nil || result?.isFinal == true {
                             report["result"] = error == nil ? "ok" : "error: \(error!.localizedDescription)"
+                            if let r = result {
+                                report["segments"] = r.bestTranscription.segments.map { [$0.substring, $0.timestamp, $0.duration] as [Any] }
+                            }
                             report["partialResults"] = partials
                             report["tokenReached"] = m.currentToken
                             report["nextWord"] = m.currentToken < m.tokens.count ? m.tokens[m.currentToken].text : "(end)"

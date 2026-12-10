@@ -17,5 +17,5 @@ if let i = args.firstIndex(of: "--render-frames"), i + 1 < args.count {
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
-app.setActivationPolicy(SelfTest.dir != nil || SelfTest.speechArgs != nil ? .accessory : .regular)
+app.setActivationPolicy(SelfTest.dir != nil || SelfTest.speechArgs != nil || SelfTest.liveArgs != nil ? .accessory : .regular)
 app.run()
