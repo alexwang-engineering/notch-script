@@ -30,32 +30,77 @@ enum Motion {
     static var openDuration: Double { openFrames / fps }
     static var closeDuration: Double { closeFrames / fps }
 
-    /// Opening, from frame 10.5 (the drop has landed): half width, height of the surface at the centre, the
-    /// horizontal and vertical size of the rounding where the surface meets the sides, the height of the two
-    /// swells either side of the centre, and the floor.
-    static let open: [(f: Double, hw: Double, top: Double, a: Double, b: Double, swell: Double, floor: Double)] = [
-        (10.5, 14, 157, 14, 3, 0, 163), (11, 49, 153, 49, 7, 0, 163),
-        (12, 92, 147.6, 36.5, 7.4, 1.7, 163), (13, 128, 143.4, 95, 13.6, 4.5, 164),
-        (14, 150, 139, 110, 19, 4, 165.5), (15, 172, 134, 125, 25, 3.7, 167), (16, 192, 129, 140, 32, 3.4, 168.5),
-        (17, 206, 125, 152, 37, 3.2, 169.5), (18, 214, 122.2, 159, 41, 3.0, 170), (19, 217, 116.9, 157, 44, 2.1, 170),
-        (20, 219, 110.4, 157, 50, 1.5, 170), (21, 221, 106.9, 140, 43, 0.9, 170), (22, 221, 104.1, 102, 35, 1.8, 170),
-        (23, 222, 101.0, 76, 26, 3.8, 170), (24, 222, 96.4, 56, 19, 4.1, 170), (25, 222, 91.2, 42, 13.5, 3.9, 170),
-        (26, 222, 85.2, 38.5, 10.9, 2.9, 170), (27, 222, 79.6, 31.4, 10.9, 2.3, 170), (28, 222, 74.8, 23, 7.3, 2.0, 170),
-        (29, 222, 69.5, 25, 7, 1.6, 170), (30, 222, 63.5, 40, 7.5, 1.2, 170), (31, 222, 57.6, 55, 7.7, 1.0, 170),
-        (32, 222, 50.5, 129, 7.1, 0.4, 170), (33, 222, 43.7, 222, 7.9, 0, 170), (34, 222, 35.7, 222, 13.7, 0, 170),
-        (35, 222, 32, 222, 6, 0, 170), (36, 222, 28, 222, 5, 0, 170), (37, 222, 22, 222, 4, 0, 170),
-        (38, 222, 15, 222, 3, 0, 170), (39, 222, 7, 222, 2, 0, 170), (40, 222, -1, 222, 1, 0, 170),
-        (41, 222, -10, 0, 0, 0, 170),
+    /// Opening, from frame 10.5 (the drop has landed): half width, height of the surface at a quarter, half,
+    /// three quarters, 90 % and 97 % of the way out to the side, and the floor. Measured on every frame of
+    /// the recording, then lightly smoothed over time (the recording itself repeats two stale frames at
+    /// 14–17, which are bridged), so the surface moves without frame-to-frame jitter.
+    static let open: [[Double]] = [
+        [10.5, 14.0, 157.0, 157.5, 158.0, 158.5, 159.0, 162.0],
+        [11.0, 49.0, 156.0, 154.0, 154.0, 153.5, 153.5, 162.2],
+        [12.0, 92.0, 149.0, 146.5, 147.0, 150.5, 151.5, 161.8],
+        [13.0, 119.6, 142.7, 142.9, 145.8, 149.9, 151.8, 163.4],
+        [14.0, 139.8, 138.0, 139.3, 143.5, 148.9, 151.4, 164.5],
+        [15.0, 159.5, 133.2, 135.2, 140.6, 147.2, 150.4, 165.8],
+        [16.0, 181.5, 127.8, 130.4, 137.1, 145.2, 149.1, 167.2],
+        [17.0, 199.8, 123.1, 126.4, 134.0, 143.4, 147.9, 168.4],
+        [18.0, 210.5, 119.3, 123.0, 131.0, 141.2, 146.2, 168.9],
+        [19.0, 215.1, 115.0, 118.7, 126.8, 137.6, 143.1, 168.9],
+        [20.0, 217.2, 110.1, 113.7, 121.7, 132.4, 137.8, 169.0],
+        [21.0, 218.7, 105.9, 108.8, 115.5, 125.2, 130.3, 168.9],
+        [22.0, 219.6, 102.2, 103.8, 108.8, 116.9, 121.5, 169.0],
+        [23.0, 220.0, 98.4, 98.9, 102.2, 108.3, 111.9, 169.0],
+        [24.0, 220.0, 94.0, 93.7, 95.7, 100.3, 103.0, 169.0],
+        [25.0, 220.0, 89.1, 88.4, 89.6, 93.0, 95.1, 168.9],
+        [26.0, 220.2, 84.1, 83.2, 83.8, 86.4, 88.2, 169.0],
+        [27.0, 220.5, 79.3, 78.3, 78.6, 80.4, 81.8, 169.1],
+        [28.0, 220.5, 74.7, 74.1, 74.0, 74.7, 75.4, 169.0],
+        [29.0, 220.5, 70.7, 70.5, 70.2, 69.8, 69.7, 168.9],
+        [30.0, 220.5, 65.4, 65.5, 65.6, 64.9, 64.5, 168.9],
+        [31.0, 220.8, 57.8, 57.8, 58.6, 59.4, 59.7, 168.9],
+        [32.0, 221.0, 50.8, 51.0, 52.1, 53.7, 54.5, 168.9],
+        [33.0, 221.0, 44.4, 45.1, 46.6, 48.3, 49.1, 169.1],
+        [34.0, 221.0, 38.7, 40.0, 41.6, 43.3, 44.0, 169.1],
+        [35.0, 221.0, 36.4, 37.1, 38.1, 39.5, 40.1, 169.1],
+        [36.0, 221.0, 30.0, 30.2, 31.0, 32.0, 32.5, 169.0],
+        [37.0, 221.0, 24.0, 24.2, 24.8, 25.6, 26.0, 169.0],
+        [38.0, 221.0, 17.0, 17.1, 17.6, 18.2, 18.6, 169.0],
+        [39.0, 221.0, 10.0, 10.1, 10.4, 10.8, 11.0, 169.0],
+        [40.0, 221.0, 3.0, 3.0, 3.2, 3.4, 3.5, 169.0],
+        [41.0, 221.0, -6.0, -6.0, -6.0, -6.0, -6.0, 169.0],
     ]
-    /// Closing, from the moment it starts: half width, floor at the centre, and the rounding of the lower corners.
-    static let close: [(f: Double, hw: Double, bottom: Double, a: Double, b: Double)] = [
-        (0, 222, 170, 30, 30), (1, 222, 170, 30, 30), (2, 220, 169, 32, 34), (3, 215, 168, 34, 37), (4, 210, 167.4, 36, 40),
-        (5, 202, 165, 36, 40), (6, 193, 161.3, 38, 41), (7, 183, 157.2, 42, 48), (8, 172, 152.3, 56, 49),
-        (9, 160, 146.8, 67, 60), (10, 147, 140.1, 76, 70), (11, 133, 133.2, 82, 80), (12, 120, 126.1, 89, 85),
-        (13, 106, 118.2, 88, 85), (14, 93, 111.7, 92, 79), (15, 81, 103.3, 80, 76), (16, 69, 95.6, 69, 66),
-        (17, 59, 88.3, 59, 59), (18, 49, 81.0, 49, 46), (19, 40, 75.3, 40, 41), (20, 32, 68.9, 32, 30),
-        (21, 26, 65.1, 26, 28), (22, 20, 59.4, 20, 20), (23, 17, 57.7, 17, 17), (24, 14, 53.2, 14, 14),
-        (25, 12, 51.8, 12, 11), (26, 11, 46.9, 11, 10), (27, 9, 42, 9, 8), (28, 7, 38, 7, 4), (29, 0, 34, 0, 0),
+    /// Closing, from the moment it starts: half width, floor at the centre, half, three quarters, 90 % and 97 %.
+    static let close: [[Double]] = [
+        [0.0, 222.0, 170.0, 170.0, 170.0, 169.5, 160.0],
+        [1.0, 221.1, 169.6, 169.7, 169.9, 169.3, 159.5],
+        [2.0, 218.8, 168.7, 169.0, 169.7, 168.6, 158.1],
+        [3.0, 214.9, 167.0, 167.8, 169.3, 167.5, 155.8],
+        [4.0, 209.3, 166.5, 167.3, 167.7, 164.7, 153.0],
+        [5.0, 201.7, 164.5, 164.7, 164.8, 160.7, 149.3],
+        [6.0, 192.8, 161.0, 161.0, 161.0, 155.1, 143.1],
+        [7.0, 182.8, 157.0, 156.8, 156.5, 147.1, 133.7],
+        [8.0, 171.8, 152.5, 151.8, 150.3, 137.9, 122.1],
+        [9.0, 159.8, 146.8, 146.0, 141.5, 125.7, 107.6],
+        [10.0, 146.8, 140.0, 139.5, 130.5, 111.6, 92.1],
+        [11.0, 133.2, 133.0, 131.3, 118.2, 97.1, 79.1],
+        [12.0, 119.8, 125.8, 121.2, 106.3, 85.3, 67.5],
+        [13.0, 106.2, 118.6, 111.4, 95.5, 75.5, 58.4],
+        [14.0, 93.0, 112.1, 102.8, 86.5, 67.9, 53.1],
+        [15.0, 80.2, 104.2, 94.4, 79.7, 63.3, 50.3],
+        [16.0, 68.3, 96.2, 87.0, 75.0, 60.4, 50.6],
+        [17.0, 57.5, 88.8, 80.7, 70.8, 58.8, 50.1],
+        [18.0, 48.0, 81.4, 75.6, 66.4, 57.0, 48.1],
+        [19.0, 39.4, 75.0, 70.4, 62.8, 54.8, 47.4],
+        [20.0, 32.0, 69.4, 66.0, 59.4, 52.9, 47.1],
+        [21.0, 25.5, 65.0, 62.2, 57.0, 52.4, 48.4],
+        [22.0, 20.3, 61.2, 59.0, 55.0, 51.4, 48.5],
+        [23.0, 16.3, 58.0, 56.0, 53.0, 50.3, 47.4],
+        [24.0, 13.4, 55.0, 53.2, 50.8, 48.0, 46.4],
+        [25.0, 11.8, 51.8, 50.6, 48.2, 45.5, 44.4],
+        [26.0, 10.4, 48.9, 47.9, 46.5, 44.2, 43.2],
+        [27.0, 8.5, 43.0, 42.0, 41.0, 40.0, 39.5],
+        [28.0, 6.0, 39.0, 38.5, 38.0, 37.5, 37.0],
+        [29.0, 3.0, 36.0, 35.8, 35.6, 35.4, 35.2],
+        [30.0, 0.0, 34.0, 34.0, 34.0, 34.0, 34.0],
     ]
     /// Words fading out at the start of the closing (frames 0…5).
     static let wordsOut: [Double] = [1, 0.61, 0.37, 0.16, 0.03, 0]
@@ -69,6 +114,25 @@ enum Motion {
         let a = table[i], b = table[i + 1]
         let u = (f - key(a)) / (key(b) - key(a))
         return zip(values(a), values(b)).map { $0 + ($1 - $0) * u }
+    }
+
+    /// Smooth sampling of a measured table (first column = frame): a cubic through the neighbouring frames,
+    /// so speed changes continuously from one frame to the next instead of jumping at every row.
+    static func smooth(_ t: [[Double]], at f: Double) -> [Double] {
+        guard let first = t.first, let last = t.last else { return [] }
+        if f <= first[0] { return Array(first.dropFirst()) }
+        if f >= last[0] { return Array(last.dropFirst()) }
+        var i = 0
+        while i + 1 < t.count && t[i + 1][0] < f { i += 1 }
+        let p0 = t[max(i - 1, 0)], p1 = t[i], p2 = t[i + 1], p3 = t[min(i + 2, t.count - 1)]
+        let h = p2[0] - p1[0], s = (f - p1[0]) / h
+        let s2 = s * s, s3 = s2 * s
+        let h00 = 2 * s3 - 3 * s2 + 1, h10 = s3 - 2 * s2 + s, h01 = -2 * s3 + 3 * s2, h11 = s3 - s2
+        return (1..<p1.count).map { k in
+            let m1 = (p2[k] - p0[k]) / max(p2[0] - p0[0], 1e-6) * h
+            let m2 = (p3[k] - p1[k]) / max(p3[0] - p1[0], 1e-6) * h
+            return h00 * p1[k] + h10 * m1 + h01 * p2[k] + h11 * m2
+        }
     }
 }
 
@@ -119,31 +183,61 @@ struct PrompterLiquid: Shape {
     /// Samples crowd towards the sides, where the curves are.
     private static let unit: [Double] = (0...120).map { sin(Double.pi * (Double($0) / 120 - 0.5)) }
 
+    /// A smooth curve through measured heights at fixed fractions of the half width (Fritsch–Carlson
+    /// monotone cubic: no overshoot between the points, continuous slope across them).
+    static func profile(_ us: [Double], _ ys: [Double], at u: Double) -> Double {
+        let n = us.count
+        guard n > 1 else { return ys.first ?? 0 }
+        if u <= us[0] { return ys[0] }
+        if u >= us[n - 1] { return ys[n - 1] }
+        var d = [Double](repeating: 0, count: n - 1)
+        for i in 0..<(n - 1) { d[i] = (ys[i + 1] - ys[i]) / (us[i + 1] - us[i]) }
+        var t = [Double](repeating: 0, count: n)
+        t[0] = d[0]; t[n - 1] = d[n - 2]
+        for i in 1..<(n - 1) { t[i] = d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2 }
+        for i in 0..<(n - 1) where d[i] == 0 { t[i] = 0; t[i + 1] = 0 }
+        for i in 0..<(n - 1) where d[i] != 0 {
+            let al = t[i] / d[i], be = t[i + 1] / d[i], s = al * al + be * be
+            if s > 9 { let k = 3 / s.squareRoot(); t[i] = k * al * d[i]; t[i + 1] = k * be * d[i] }
+        }
+        var i = 0
+        while i + 2 < n && us[i + 1] < u { i += 1 }
+        let h = us[i + 1] - us[i], s = (u - us[i]) / h
+        let s2 = s * s, s3 = s2 * s
+        return (2 * s3 - 3 * s2 + 1) * ys[i] + (s3 - 2 * s2 + s) * h * t[i]
+            + (-2 * s3 + 3 * s2) * ys[i + 1] + (s3 - s2) * h * t[i + 1]
+    }
+
+    private static let openU: [Double] = [0, 0.25, 0.5, 0.75, 0.9, 0.97, 1]
+    private static let closeU: [Double] = [0, 0.5, 0.75, 0.9, 0.97, 1]
+
     private func openingPath(cx: CGFloat) -> Path {
         let F = Double(f)
         if F >= 42 { return prompterOutline(cx: cx, width: m.bodyW, bottom: m.totalH) }
         var path = notchPath(m, cx: cx)
-        let k = Motion.sample(Motion.open, at: F, key: { $0.f }, values: { [$0.hw, $0.top, $0.a, $0.b, $0.swell, $0.floor] })
-        let (hw, top, a, b, swell, floor) = (k[0], k[1], k[2], k[3], k[4], k[5])
         // the drop: falls about 13.5 per frame and lands on the floor at frame 10, a thin tapering neck behind it
         if F < 10.5 {
             let tip = min(34 + 13.5 * F, 160)
             let r = 7 - 3 * min(F / 9, 1)                            // the drop thins out as the neck stretches
-            path = path.union(stream(cx: cx, from: 33, to: tip - r, topWidth: 14, bottomWidth: 2 * r))
+            path = path.union(stream(cx: cx, from: 20, to: tip - r, topWidth: 14, bottomWidth: 2 * r))
             path = path.union(Path(ellipseIn: CGRect(x: X(-r, cx), y: Y(tip - 2 * r), width: X(r, cx) - X(-r, cx), height: Y(tip) - Y(tip - 2 * r))))
             return path
         }
-        // the stream keeps pouring until the surface reaches the notch
-        if top > 36 {
-            path = path.union(stream(cx: cx, from: 33, to: top + 3, topWidth: 14, bottomWidth: 11))
-        }
-        // the body: surface across the top, rounded into the sides, round lower corners on the floor
+        let k = Motion.smooth(Motion.open, at: F)
+        let hw = k[0], floor = k[6]
+        let t25 = k[1], t50 = k[2], t75 = k[3], t90 = k[4], t97 = k[5]
+        let top = min(t25, t50)
         let rb = min(30, max(floor - top, 0) / 2, hw)
+        let t1 = min(t97 + max(0, t97 - t90), floor - rb - 0.5)
+        let ys = [t25, t25, t50, t75, t90, t97, max(t1, t97)]
+        // the stream keeps pouring until the surface reaches the notch; the goo joins it to both
+        if top > 30 {
+            path = path.union(stream(cx: cx, from: 20, to: top + 8, topWidth: 14, bottomWidth: 11))
+        }
         var body = Path()
         for (i, u) in Self.unit.enumerated() {
             let x = u * hw, e = hw - abs(x)
-            let rel = abs(x) / max(hw, 1)
-            var y = top + rounding(e, a, b) - swell * exp(-pow((rel - 0.45) / 0.22, 2))
+            var y = Self.profile(Self.openU, ys, at: abs(u))
             y = min(y, floor - rounding(e, rb, rb) - 0.5)
             let p = CGPoint(x: X(x, cx), y: Y(y))
             if i == 0 { body.move(to: p) } else { body.addLine(to: p) }
@@ -153,7 +247,8 @@ struct PrompterLiquid: Shape {
             body.addLine(to: CGPoint(x: X(x, cx), y: Y(floor - rounding(e, rb, rb))))
         }
         body.closeSubpath()
-        return path.union(body)
+        path = path.union(body)
+        return path
     }
 
     private func stream(cx: CGFloat, from y0: Double, to y1: Double, topWidth: Double, bottomWidth: Double) -> Path {
@@ -169,18 +264,54 @@ struct PrompterLiquid: Shape {
 
     private func closingPath(cx: CGFloat) -> Path {
         var path = notchPath(m, cx: cx)
-        let k = Motion.sample(Motion.close, at: Double(f), key: { $0.f }, values: { [$0.hw, $0.bottom, $0.a, $0.b] })
-        let (hw, bottom, a, b) = (k[0], k[1], k[2], k[3])
-        guard hw > 0.5, bottom > 34.5 else { return path }
+        if f <= 0.001 { return prompterOutline(cx: cx, width: m.bodyW, bottom: m.totalH) }
+        let k = Motion.smooth(Motion.close, at: Double(f))
+        let hw = k[0]
+        guard hw > 0.5, k[1] > 34.5 else { return path }
+        let b97 = k[5]
+        let b1 = max(34, min(b97, b97 - 2.2 * max(0, k[4] - b97)))
+        let ys = [k[1], k[2], k[3], k[4], b97, b1]
         var body = Path()
         body.move(to: CGPoint(x: X(-hw, cx), y: -12))
         for u in Self.unit {
-            let x = u * hw
-            body.addLine(to: CGPoint(x: X(x, cx), y: Y(bottom - rounding(hw - abs(x), min(a, hw), b))))
+            body.addLine(to: CGPoint(x: X(u * hw, cx), y: Y(Self.profile(Self.closeU, ys, at: abs(u)))))
         }
         body.addLine(to: CGPoint(x: X(hw, cx), y: -12))
         body.closeSubpath()
-        return path.union(body)
+        path = path.union(body)
+        return path
+    }
+}
+
+/// The ink as one liquid: every piece (notch, drop, stream, body) is blurred together and cut back at
+/// half strength, so where two pieces meet they flow into each other with a soft neck instead of a corner.
+/// Drawn 40 pt taller than the panel so the edge at the top of the screen stays crisp.
+struct LiquidInk: View {
+    var shape: PrompterLiquid
+    var size: CGSize
+    var color: Color
+
+    static let pad: CGFloat = 40
+
+    var body: some View {
+        let F = Double(shape.f)
+        let settled = shape.closing ? F <= 0.001 : F >= 42
+        Color.clear.frame(width: size.width, height: size.height).overlay(alignment: .top) {
+            if settled {
+                shape.fill(color).frame(width: size.width, height: size.height)
+            } else {
+                Canvas { ctx, s in
+                    ctx.addFilter(.alphaThreshold(min: 0.5, color: color))
+                    ctx.addFilter(.blur(radius: 4.5))
+                    ctx.drawLayer { l in
+                        l.translateBy(x: 0, y: Self.pad)
+                        l.fill(shape.path(in: CGRect(origin: .zero, size: size)), with: .color(.black))
+                    }
+                }
+                .frame(width: size.width, height: size.height + Self.pad)
+                .offset(y: -Self.pad)
+            }
+        }
     }
 }
 
@@ -353,7 +484,7 @@ struct NotchStage: View, Animatable {
         let liquid = PrompterLiquid(f: F, closing: closing, m: m)
         let cx = m.panelSize.width / 2
         ZStack(alignment: .top) {
-            liquid.fill(Color(red: 0.016, green: 0.018, blue: 0.028))
+            LiquidInk(shape: liquid, size: m.panelSize, color: Color(red: 0.016, green: 0.018, blue: 0.028))
                 .shadow(color: .black.opacity(0.45 * Double(finish)), radius: 14, y: 5)
             // a faint cool light in the upper left and a warm one low on the right
             ZStack {
@@ -364,11 +495,11 @@ struct NotchStage: View, Animatable {
                                center: UnitPoint(x: (cx + m.bodyW * 0.45) / m.panelSize.width, y: m.totalH / m.panelSize.height),
                                startRadius: 0, endRadius: m.bodyW * 0.40)
             }
-            .mask(liquid.fill(Color.black))
+            .mask(LiquidInk(shape: liquid, size: m.panelSize, color: .black))
             .opacity(Double(finish))
             if model.border {
                 ColourWave(m: m, level: model.level, phase: model.phase)
-                    .mask(liquid.fill(Color.black))
+                    .mask(LiquidInk(shape: liquid, size: m.panelSize, color: .black))
                     .opacity(Double(colour))
             }
             // a hairline rim along the sides and the floor

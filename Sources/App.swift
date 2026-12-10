@@ -635,7 +635,7 @@ enum Preview {
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         let m = StageMetrics(notchW: 185, notchH: 34, bodyW: 444, bodyH: 136)
         func shot(_ name: String, _ shape: PrompterLiquid) {
-            let view = shape.fill(Color.black).frame(width: 520, height: 240).background(Color.white)
+            let view = LiquidInk(shape: shape, size: CGSize(width: 520, height: 240), color: .black).frame(width: 520, height: 240).background(Color.white)
             let r = ImageRenderer(content: view)
             r.scale = 1
             guard let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
