@@ -166,6 +166,12 @@ final class Prompter: ObservableObject {
     var rawLevel: CGFloat = 0
     @Published var voiceState: VoiceState = .off
     var phase: Double = 0
+    var elapsed: Double = 0                       // seconds the prompter has been open
+    @Published var elapsedSeconds = 0
+    var onHome: (() -> Void)?
+    var onClose: (() -> Void)?
+    /// Rough speaking time of the whole script, at a common presentation pace of 150 words a minute.
+    var estimatedSeconds: Int { Int((Double(tokens.count) / 150 * 60).rounded()) }
     private var unitPos = 0
     private var lastSpoke: TimeInterval = 0
     private var velocity: Double = 0         // points per second, eased so starts and stops are never abrupt
@@ -180,10 +186,11 @@ final class Prompter: ObservableObject {
     @Published var border: Bool { didSet { d.set(border, forKey: "border") } }
     @Published var fontStyle: Int { didSet { d.set(fontStyle, forKey: "fontStyle"); rebuild(resetPosition: false) } }   // 0 serif, 1 sans, 2 mono
 
-    private let d = UserDefaults.standard
+    private let d: UserDefaults
     private var saveWork: DispatchWorkItem?
 
-    init(loadFromDisk: Bool = true) {
+    init(loadFromDisk: Bool = true, defaults: UserDefaults = .standard) {
+        d = defaults
         persist = loadFromDisk
         d.register(defaults: ["fontSize": 24.0, "speed": 20.0, "sizePreset": 1, "voiceFollow": false, "ghost": true, "border": true, "fontStyle": 0])
         fontStyle = d.integer(forKey: "fontStyle")
@@ -215,11 +222,11 @@ final class Prompter: ObservableObject {
     }
 
     // geometry that depends on settings
-    var bodyWidth: CGFloat { [380, 444, 560][min(max(sizePreset, 0), 2)] }
+    var bodyWidth: CGFloat { [380, 446, 560][min(max(sizePreset, 0), 2)] }
     var visibleLines: CGFloat { 3 }       // the line being read, one above, one below — at every width
     var lineHeight: CGFloat { ceil(fontSize * 1.36) }
     var textWidth: CGFloat { bodyWidth - 54 }
-    var bodyHeight: CGFloat { visibleLines * lineHeight + 10 + 28 }
+    var bodyHeight: CGFloat { visibleLines * lineHeight + 10 + 30 }
     var nsFont: NSFont {
         switch fontStyle {
         case 2: return NSFont.monospacedSystemFont(ofSize: fontSize, weight: .medium)
@@ -289,6 +296,11 @@ final class Prompter: ObservableObject {
 
     func tick(dt: Double, now: TimeInterval) {
         phase += dt
+        if shown {
+            elapsed += dt
+            let sec = Int(elapsed)
+            if sec != elapsedSeconds { elapsedSeconds = sec }
+        }
         let eased = level + (rawLevel - level) * CGFloat(1 - exp(-dt * (rawLevel > level ? 22 : 9)))
         if abs(eased - level) > 0.002 { level = eased } else if rawLevel == 0 && level != 0 && level < 0.004 { level = 0 }
         guard shown, !lines.isEmpty else { return }

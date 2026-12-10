@@ -239,7 +239,14 @@ final class EditorController: NSObject {
 // MARK: - App
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
-    let model = Prompter(loadFromDisk: SelfTest.dir == nil && SelfTest.speechArgs == nil && !CommandLine.arguments.contains("--windowshot"))
+    let model: Prompter = {
+        let testing = SelfTest.dir != nil || SelfTest.speechArgs != nil || CommandLine.arguments.contains("--windowshot")
+        guard testing else { return Prompter() }
+        // test runs use the default settings and never touch the user's own
+        let suite = "com.alexwang.notchscript.selftest"
+        UserDefaults().removePersistentDomain(forName: suite)
+        return Prompter(loadFromDisk: false, defaults: UserDefaults(suiteName: suite) ?? .standard)
+    }()
     var frameIntervals: [Double] = []
     var panelForTest: NSPanel? { panel }
     var metricsForTest: StageMetrics { metrics }
@@ -265,6 +272,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         buildMainMenu()
         if CommandLine.arguments.contains("--windowshot") { model.script = SelfTest.script }
         editor.toggle = { [weak self] in self?.toggle() }
+        model.onHome = { [weak self] in self?.editor.show() }
+        model.onClose = { [weak self] in self?.hide() }
 
         // settings changed from the window or a menu take effect straight away
         model.$ghost.dropFirst().receive(on: RunLoop.main).sink { [weak self] on in
@@ -466,6 +475,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func toggle() { model.shown ? hide() : show() }
 
     private func show() {
+        model.elapsed = 0
+        model.elapsedSeconds = 0
         relayout()
         guard let panel else { return }
         panel.orderFrontRegardless()
@@ -490,7 +501,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func hide() {
+    func hide() {
         model.shown = false
         model.hovering = false
         panel?.ignoresMouseEvents = true
@@ -629,6 +640,7 @@ enum SelfTest {
         let m = app.model
         m.script = script
         m.rebuild(resetPosition: true)
+        m.speed = 20
         var report: [String: Any] = [:]
         var shots = 0
         func snap(_ name: String) {
