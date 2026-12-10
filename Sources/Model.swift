@@ -1,0 +1,317 @@
+import AppKit
+import Combine
+import NaturalLanguage
+
+/// One displayed word (with the punctuation that belongs to it).
+struct Token {
+    var text: String
+    var spaceAfter: Bool
+    var breaksBefore: Int          // newlines in front of this word (0 = same paragraph)
+}
+
+/// The smallest thing speech is matched against: a Latin word, or one CJK character.
+struct MatchUnit {
+    var key: String
+    var token: Int
+}
+
+struct ScriptLine {
+    var tokens: Range<Int>         // empty range = blank line between paragraphs
+}
+
+enum VoiceState: Equatable {
+    case off                       // fixed-speed scrolling
+    case starting
+    case following                 // on-device speech recognition follows the words
+    case pace                      // no on-device recognition for this language: scroll while you speak
+    case denied(String)
+}
+
+enum ScriptParser {
+    private static let openers: Set<Character> = ["(", "[", "{", "“", "‘", "\"", "'", "「", "『", "《", "〈", "（", "【", "#", "@", "$", "£", "€", "¿", "¡"]
+
+    static func tokens(_ s: String) -> [Token] {
+        var words: [Range<String.Index>] = []
+        s.enumerateSubstrings(in: s.startIndex..<s.endIndex, options: [.byWords, .substringNotRequired]) { _, r, _, _ in
+            words.append(r)
+        }
+        guard !words.isEmpty else { return [] }
+        var out: [Token] = []
+        var pendingLead = ""
+        var pendingBreaks = 0
+        // gap before the first word
+        do {
+            let g = s[s.startIndex..<words[0].lowerBound]
+            pendingLead = String(g.filter { !$0.isWhitespace })
+        }
+        for (i, r) in words.enumerated() {
+            let gapEnd = i + 1 < words.count ? words[i + 1].lowerBound : s.endIndex
+            let gap = s[r.upperBound..<gapEnd]
+            var trail = ""
+            var nextLead = ""
+            let hasSpace = gap.contains { $0.isWhitespace }
+            if hasSpace {
+                trail = String(gap.prefix { !$0.isWhitespace })
+                let tailRev = gap.reversed().prefix { !$0.isWhitespace }
+                nextLead = String(tailRev.reversed())
+                // punctuation standing alone between spaces (" - ") stays with the previous word
+                let middle = gap.dropFirst(trail.count).dropLast(nextLead.count).filter { !$0.isWhitespace }
+                if !middle.isEmpty { trail += " " + String(middle) }
+            } else {
+                var chars = Array(gap)
+                var lead: [Character] = []
+                while let last = chars.last, openers.contains(last) { lead.insert(last, at: 0); chars.removeLast() }
+                trail = String(chars)
+                nextLead = String(lead)
+            }
+            if i + 1 == words.count { trail += nextLead; nextLead = "" }
+            let breaks = gap.filter { $0.isNewline }.count
+            out.append(Token(text: pendingLead + String(s[r]) + trail, spaceAfter: hasSpace, breaksBefore: pendingBreaks))
+            pendingLead = nextLead
+            pendingBreaks = breaks
+        }
+        return out
+    }
+
+    static func isCJK(_ c: Character) -> Bool {
+        guard let u = c.unicodeScalars.first?.value else { return false }
+        return (0x4E00...0x9FFF).contains(u) || (0x3400...0x4DBF).contains(u) || (0x3040...0x30FF).contains(u)
+            || (0xAC00...0xD7AF).contains(u) || (0x20000...0x2A6DF).contains(u)
+    }
+
+    /// Lower-cased, accent-free letters and digits only.
+    static func keys(_ text: String) -> [String] {
+        let folded = text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+        let kept = folded.filter { $0.isLetter || $0.isNumber }
+        guard !kept.isEmpty else { return [] }
+        if kept.contains(where: isCJK) {
+            var out: [String] = []
+            var run = ""
+            for c in kept {
+                if isCJK(c) {
+                    if !run.isEmpty { out.append(run); run = "" }
+                    out.append(String(c))
+                } else { run.append(c) }
+            }
+            if !run.isEmpty { out.append(run) }
+            return out
+        }
+        return [String(kept)]
+    }
+
+    static func units(_ tokens: [Token]) -> [MatchUnit] {
+        var out: [MatchUnit] = []
+        for (i, t) in tokens.enumerated() { for k in keys(t.text) { out.append(MatchUnit(key: k, token: i)) } }
+        return out
+    }
+
+    static func transcriptKeys(_ s: String) -> [String] {
+        var out: [String] = []
+        s.enumerateSubstrings(in: s.startIndex..<s.endIndex, options: .byWords) { w, _, _, _ in
+            if let w { out.append(contentsOf: keys(w)) }
+        }
+        return out
+    }
+
+    static func same(_ a: String, _ b: String) -> Bool {
+        if a == b { return true }
+        guard a.count >= 4, b.count >= 4 else { return false }
+        // tolerate one wrong/missing/extra letter, or a shared long stem ("presenting"/"presented")
+        let common = zip(a, b).prefix { $0 == $1 }.count
+        if common >= max(4, min(a.count, b.count) - 2) { return true }
+        return editDistanceAtMostOne(Array(a), Array(b))
+    }
+
+    private static func editDistanceAtMostOne(_ a: [Character], _ b: [Character]) -> Bool {
+        if abs(a.count - b.count) > 1 { return false }
+        var i = 0, j = 0, edits = 0
+        while i < a.count && j < b.count {
+            if a[i] == b[j] { i += 1; j += 1; continue }
+            edits += 1
+            if edits > 1 { return false }
+            if a.count > b.count { i += 1 } else if b.count > a.count { j += 1 } else { i += 1; j += 1 }
+        }
+        return edits + (a.count - i) + (b.count - j) <= 1
+    }
+
+    static func speechLocale(for script: String) -> Locale {
+        let r = NLLanguageRecognizer()
+        r.processString(String(script.prefix(2000)))
+        switch r.dominantLanguage {
+        case .some(.simplifiedChinese): return Locale(identifier: "zh-CN")
+        case .some(.traditionalChinese): return Locale(identifier: "zh-TW")
+        case .some(.english), .none:
+            let cur = Locale.current
+            return cur.language.languageCode?.identifier == "en" ? cur : Locale(identifier: "en-GB")
+        case .some(let other): return Locale(identifier: other.rawValue)
+        }
+    }
+}
+
+final class Prompter: ObservableObject {
+    // script and layout
+    @Published var script: String = "" { didSet { if script != oldValue { rebuild(resetPosition: false); saveScript() } } }
+    @Published private(set) var tokens: [Token] = []
+    @Published private(set) var lines: [ScriptLine] = []
+    private(set) var units: [MatchUnit] = []
+    private var lineOfToken: [Int] = []
+
+    // live state
+    @Published var scrollY: CGFloat = 0
+    @Published var currentToken = 0
+    @Published var shown = false
+    @Published var paused = false
+    @Published var hovering = false
+    @Published var level: CGFloat = 0
+    @Published var voiceState: VoiceState = .off
+    var phase: Double = 0
+    private var unitPos = 0
+    private var lastSpoke: TimeInterval = 0
+
+    // settings
+    @Published var fontSize: CGFloat { didSet { d.set(Double(fontSize), forKey: "fontSize"); rebuild(resetPosition: false) } }
+    @Published var speed: Double { didSet { d.set(speed, forKey: "speed") } }               // points per second
+    @Published var sizePreset: Int { didSet { d.set(sizePreset, forKey: "sizePreset"); rebuild(resetPosition: false) } }
+    @Published var voiceFollow: Bool { didSet { d.set(voiceFollow, forKey: "voiceFollow") } }
+    @Published var ghost: Bool { didSet { d.set(ghost, forKey: "ghost") } }
+    @Published var border: Bool { didSet { d.set(border, forKey: "border") } }
+
+    private let d = UserDefaults.standard
+    private var saveWork: DispatchWorkItem?
+
+    init(loadFromDisk: Bool = true) {
+        d.register(defaults: ["fontSize": 20.0, "speed": 18.0, "sizePreset": 1, "voiceFollow": false, "ghost": true, "border": true])
+        fontSize = CGFloat(d.double(forKey: "fontSize"))
+        speed = d.double(forKey: "speed")
+        sizePreset = d.integer(forKey: "sizePreset")
+        voiceFollow = d.bool(forKey: "voiceFollow")
+        ghost = d.bool(forKey: "ghost")
+        border = d.bool(forKey: "border")
+        if loadFromDisk, let s = try? String(contentsOf: Self.scriptURL, encoding: .utf8) { script = s }
+        rebuild(resetPosition: true)
+    }
+
+    static var scriptURL: URL {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("NotchScript", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("script.txt")
+    }
+
+    private func saveScript() {
+        saveWork?.cancel()
+        let text = script
+        let w = DispatchWorkItem { try? text.write(to: Self.scriptURL, atomically: true, encoding: .utf8) }
+        saveWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: w)
+    }
+
+    // geometry that depends on settings
+    var bodyWidth: CGFloat { [380, 460, 560][min(max(sizePreset, 0), 2)] }
+    var visibleLines: CGFloat { [2, 3, 4][min(max(sizePreset, 0), 2)] }
+    var lineHeight: CGFloat { ceil(fontSize * 1.42) }
+    var textWidth: CGFloat { bodyWidth - 44 }
+    var bodyHeight: CGFloat { visibleLines * lineHeight + 16 + 34 }
+    var nsFont: NSFont {
+        let base = NSFont.systemFont(ofSize: fontSize, weight: .medium)
+        if let desc = base.fontDescriptor.withDesign(.rounded), let f = NSFont(descriptor: desc, size: fontSize) { return f }
+        return base
+    }
+
+    func rebuild(resetPosition: Bool) {
+        let oldLine = lines.isEmpty ? 0 : Int((scrollY / max(lineHeight, 1)).rounded())
+        let oldToken = oldLine < lines.count ? lines[oldLine].tokens.lowerBound : 0
+        tokens = ScriptParser.tokens(script)
+        units = ScriptParser.units(tokens)
+        // greedy line breaking with real glyph widths
+        let attrs: [NSAttributedString.Key: Any] = [.font: nsFont]
+        let spaceW = (" " as NSString).size(withAttributes: attrs).width
+        var out: [ScriptLine] = []
+        var map = [Int](repeating: 0, count: tokens.count)
+        var start = 0
+        var width: CGFloat = 0
+        for (i, t) in tokens.enumerated() {
+            let w = (t.text as NSString).size(withAttributes: attrs).width
+            if i > start || !out.isEmpty || i > 0 {
+                if t.breaksBefore > 0 {
+                    if i > start { out.append(ScriptLine(tokens: start..<i)) }
+                    if t.breaksBefore > 1 { out.append(ScriptLine(tokens: i..<i)) }
+                    start = i; width = 0
+                } else if width + w > textWidth && i > start {
+                    out.append(ScriptLine(tokens: start..<i))
+                    start = i; width = 0
+                }
+            }
+            map[i] = out.count
+            width += w + (t.spaceAfter ? spaceW : 0)
+        }
+        if start < tokens.count { out.append(ScriptLine(tokens: start..<tokens.count)) }
+        lines = out
+        lineOfToken = map
+        if resetPosition || tokens.isEmpty {
+            scrollY = 0; currentToken = 0; unitPos = 0
+        } else {
+            let tok = min(oldToken, tokens.count - 1)
+            scrollY = CGFloat(lineOfToken[tok]) * lineHeight
+            currentToken = min(currentToken, tokens.count - 1)
+            unitPos = units.firstIndex { $0.token >= currentToken } ?? 0
+        }
+    }
+
+    var maxScroll: CGFloat { CGFloat(max(lines.count - 1, 0)) * lineHeight }
+    var centreLine: Int { Int((scrollY / max(lineHeight, 1)).rounded()) }
+    var wordTracking: Bool { voiceState == .following }
+
+    func restart() { scrollY = 0; currentToken = 0; unitPos = 0; paused = false }
+
+    func nudge(by points: CGFloat) {
+        scrollY = min(max(scrollY + points, 0), maxScroll)
+        if wordTracking, centreLine < lines.count {
+            // a manual jump moves the listening position too
+            let tok = lines[centreLine].tokens.lowerBound
+            currentToken = min(tok, max(tokens.count - 1, 0))
+            unitPos = units.firstIndex { $0.token >= currentToken } ?? units.count
+        }
+    }
+
+    func tick(dt: Double, now: TimeInterval) {
+        phase += dt
+        guard shown, !lines.isEmpty else { return }
+        switch voiceState {
+        case .following:
+            let line = currentToken < lineOfToken.count ? lineOfToken[currentToken] : lines.count - 1
+            let target = CGFloat(line) * lineHeight
+            scrollY += (target - scrollY) * CGFloat(1 - exp(-dt * 5))
+        case .pace:
+            if level > 0.10 { lastSpoke = now }
+            if now - lastSpoke < 0.45 && !paused { scrollY += CGFloat(speed * dt) }
+        default:
+            if !paused && !hovering { scrollY += CGFloat(speed * dt) }
+        }
+        scrollY = min(max(scrollY, 0), maxScroll)
+    }
+
+    /// Called with everything recognised so far in the current utterance.
+    func heard(_ keys: [String]) {
+        guard !units.isEmpty else { return }
+        let tail = Array(keys.suffix(5))
+        guard let lastKey = tail.last else { return }
+        let lo = max(0, unitPos - 3), hi = min(units.count - 1, unitPos + 30)
+        guard lo <= hi else { return }
+        var bestJ = -1, bestRun = 0
+        var bestScore = -Double.infinity
+        for j in lo...hi {
+            var run = 0
+            while run < tail.count, j - run >= 0, ScriptParser.same(units[j - run].key, tail[tail.count - 1 - run]) { run += 1 }
+            if run == 0 { continue }
+            let score = Double(run) - Double(abs(j - unitPos)) * 0.05
+            if score > bestScore { bestScore = score; bestJ = j; bestRun = run }
+        }
+        guard bestJ >= 0 else { return }
+        let near = bestJ >= unitPos - 1 && bestJ <= unitPos + 1
+        let strongSingle = bestRun == 1 && near && (lastKey.count >= 3 || lastKey.contains(where: ScriptParser.isCJK))
+        guard bestRun >= 2 || strongSingle else { return }
+        if bestJ + 1 < unitPos && bestRun < 3 { return }          // going back needs real evidence
+        unitPos = bestJ + 1
+        currentToken = unitPos < units.count ? units[unitPos].token : tokens.count
+    }
+}

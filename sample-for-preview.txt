@@ -1,0 +1,3 @@
+Good morning everyone, and thank you for joining. Today I want to walk through three things: where the project stands, what we learned last month, and what happens next.
+
+First, the schedule. We are two weeks ahead on design and one week behind on testing.
