@@ -441,7 +441,7 @@ struct TopBar: View {
             .position(x: left + 37 + pillWidth / 2, y: y)
             icon(model.paused ? "play.fill" : "pause.fill", size: 8.5) { model.paused.toggle() }
                 .position(x: right - 107, y: y)
-            icon("gearshape.fill", size: 11) { model.onHome?() }
+            icon("gearshape.fill", size: 11) { model.onSettings?() }
                 .position(x: right - 61, y: y)
             icon("xmark", size: 10) { model.onClose?() }
                 .position(x: right - 15, y: y)

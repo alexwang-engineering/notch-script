@@ -172,6 +172,7 @@ final class Prompter: ObservableObject {
     @Published var elapsedSeconds = 0
     var onHome: (() -> Void)?
     var onClose: (() -> Void)?
+    var onSettings: (() -> Void)?
     /// Rough speaking time of the whole script, at a common presentation pace of 150 words a minute.
     var estimatedSeconds: Int { Int((Double(tokens.count) / 150 * 60).rounded()) }
     private var unitPos = 0

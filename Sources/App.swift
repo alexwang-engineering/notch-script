@@ -56,128 +56,132 @@ final class NotchPanel: NSPanel {
 
 // MARK: - Main window: the script and the controls
 
+/// What the main window remembers while it is open (this build has no SwiftUI @State macro).
+final class WindowState: ObservableObject {
+    @Published var showInspector = true
+    @Published var query = ""
+}
+
+/// The main window, laid out the way Mac apps are: a source-list sidebar of scripts on the leading side,
+/// the script itself in the middle, and an inspector for the prompter on the trailing side. The window
+/// title and subtitle name the script; actions live in the toolbar.
 struct MainView: View {
     @ObservedObject var model: Prompter
     @ObservedObject var library: ScriptLibrary
+    @ObservedObject var ui: WindowState
     var toggle: () -> Void
 
     var body: some View {
-        HStack(spacing: 0) {
+        NavigationSplitView {
             sidebar
-            Divider()
+                .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 320)
+        } detail: {
             editor
-            Divider()
-            inspector
+                .inspector(isPresented: $ui.showInspector) {
+                    inspector
+                        .inspectorColumnWidth(min: 270, ideal: 300, max: 360)
+                }
         }
-        .frame(minWidth: 1060, minHeight: 560)
-        .ignoresSafeArea(.container, edges: .top)
+        .navigationTitle(ScriptLibrary.title(of: model.script))
+        .navigationSubtitle(summary)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button(action: toggle) {
+                    Label(model.shown ? "Hide Prompter" : "Start Prompter",
+                          systemImage: model.shown ? "stop.fill" : "play.fill")
+                }
+                .help(model.shown ? "Hide the prompter (⌃⌥Space)" : "Show the prompter at the notch (⌃⌥Space)")
+                .disabled(model.tokens.isEmpty && !model.shown)
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button { ui.showInspector.toggle() } label: {
+                    Label("Inspector", systemImage: "sidebar.trailing")
+                }
+                .help(ui.showInspector ? "Hide the inspector" : "Show the inspector")
+            }
+        }
+        .frame(minWidth: 820, minHeight: 520)
         .alert("Delete “\(library.pendingDelete?.title ?? "")”?", isPresented: Binding(get: { library.pendingDelete != nil }, set: { if !$0 { library.pendingDelete = nil } })) {
             Button("Move to Trash", role: .destructive) { if let d = library.pendingDelete { library.delete(d.id) }; library.pendingDelete = nil }
             Button("Cancel", role: .cancel) { library.pendingDelete = nil }
         } message: {
-            Text("The script goes to the Trash, so you can still get it back from there.")
+            Text("You can get it back from the Trash.")
         }
     }
 
-    // MARK: library
+    // MARK: sidebar
+
+    private var shownDocs: [ScriptDoc] {
+        let q = ui.query.trimmingCharacters(in: .whitespaces)
+        return q.isEmpty ? library.docs : library.docs.filter { $0.title.localizedCaseInsensitiveContains(q) }
+    }
 
     private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("Scripts").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                Spacer()
-                Button { library.newScript() } label: {
-                    Image(systemName: "square.and.pencil").font(.system(size: 13, weight: .medium))
-                }
-                .buttonStyle(.borderless)
-                .help("New script (⌘N)")
-            }
-            .padding(.horizontal, 16).padding(.top, 48).padding(.bottom, 8)
-            ScrollView {
-                LazyVStack(spacing: 2) {
-                    ForEach(library.docs) { doc in
-                        row(doc)
+        List(selection: Binding(get: { library.selected }, set: { if let id = $0 { library.select(id) } })) {
+            Section("Scripts") {
+                ForEach(shownDocs) { doc in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(doc.title).lineLimit(1)
+                        Text("\(doc.words) word\(doc.words == 1 ? "" : "s") · \(doc.modified.formatted(.relative(presentation: .named)))")
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    .padding(.vertical, 2)
+                    .tag(doc.id)
+                    .contextMenu {
+                        Button("Duplicate") { library.duplicate(doc.id) }
+                        Divider()
+                        Button("Move to Trash", role: .destructive) { library.pendingDelete = doc }
                     }
                 }
-                .padding(.horizontal, 8).padding(.bottom, 12)
             }
         }
-        .frame(width: 230)
-        .background(.thinMaterial)
-    }
-
-    private func row(_ doc: ScriptDoc) -> some View {
-        let on = doc.id == library.selected
-        return Button { library.select(doc.id) } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(doc.title)
-                    .font(.system(size: 13, weight: on ? .semibold : .medium))
-                    .lineLimit(1)
-                Text("\(doc.words) word\(doc.words == 1 ? "" : "s") · \(doc.modified.formatted(.relative(presentation: .named)))")
-                    .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+        .listStyle(.sidebar)
+        .searchable(text: $ui.query, placement: .sidebar, prompt: "Search")
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            HStack {
+                Button { library.newScript() } label: { Label("New Script", systemImage: "plus") }
+                    .buttonStyle(.borderless)
+                    .help("New script (⌘N)")
+                Spacer()
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 10).padding(.vertical, 7)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(on ? Color.accentColor.opacity(0.22) : Color.clear))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .contextMenu {
-            Button("Duplicate") { library.duplicate(doc.id) }
-            Divider()
-            Button("Delete…", role: .destructive) { library.pendingDelete = doc }
+            .padding(.horizontal, 12).padding(.vertical, 8)
         }
     }
 
     // MARK: script
 
     private var editor: some View {
-        VStack(spacing: 0) {
-            HStack(alignment: .center, spacing: 16) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(ScriptLibrary.title(of: model.script))
-                        .font(.system(size: 24, weight: .bold, design: .serif))
-                        .lineLimit(1)
-                    Text(summary).font(.callout).foregroundStyle(.secondary).monospacedDigit()
+        Group {
+            if library.docs.isEmpty {
+                ContentUnavailableView {
+                    Label("No Scripts", systemImage: "text.alignleft")
+                } description: {
+                    Text("Write what you want to say, then show it at the notch.")
+                } actions: {
+                    Button("New Script") { library.newScript() }
                 }
-                Spacer()
-                VStack(alignment: .trailing, spacing: 5) {
-                    Button(action: toggle) {
-                        Label(model.shown ? "Hide Prompter" : "Start Prompter", systemImage: model.shown ? "eye.slash" : "play.fill")
-                            .font(.system(size: 13, weight: .semibold))
-                            .padding(.horizontal, 6).padding(.vertical, 2)
+            } else {
+                ZStack(alignment: .topLeading) {
+                    TextEditor(text: $model.script)
+                        .font(.body)
+                        .lineSpacing(4)
+                        .scrollContentBackground(.hidden)
+                        .padding(.horizontal, 16).padding(.top, 8)
+                    if model.script.isEmpty {
+                        Text("Type or paste your script. It stays on this Mac.")
+                            .font(.body).foregroundStyle(.tertiary)
+                            .padding(.horizontal, 21).padding(.top, 8)
+                            .allowsHitTesting(false)
                     }
-                    .buttonStyle(.borderedProminent).controlSize(.large)
-                    .disabled(model.tokens.isEmpty && !model.shown)
-                    Text("or ⌃⌥Space from any app").font(.caption).foregroundStyle(.secondary)
                 }
+                .background(Color(nsColor: .textBackgroundColor))
             }
-            .padding(.horizontal, 30).padding(.top, 46).padding(.bottom, 14)
-            Divider().padding(.horizontal, 30).padding(.bottom, 10)
-            ZStack(alignment: .topLeading) {
-                TextEditor(text: $model.script)
-                    .font(.system(size: 16))
-                    .lineSpacing(6)
-                    .scrollContentBackground(.hidden)
-                    .padding(.horizontal, 25)
-                if model.script.isEmpty {
-                    Text("Paste or type what you want to say.\nIt stays on this Mac.")
-                        .font(.system(size: 16)).lineSpacing(6).foregroundStyle(.tertiary)
-                        .padding(.horizontal, 30)
-                        .allowsHitTesting(false)
-                }
-            }
-            .frame(maxWidth: 760, maxHeight: .infinity, alignment: .topLeading)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, 14)
         }
-        .background(Color(nsColor: .textBackgroundColor))
     }
 
     private var summary: String {
         let n = model.tokens.count
-        guard n > 0 else { return "No script yet" }
+        guard n > 0 else { return "Empty" }
         let minutes = Double(n) / 150                       // a common presentation pace
         let time = minutes < 1 ? "under a minute" : "about \(Int(minutes.rounded())) min"
         return "\(n) word\(n == 1 ? "" : "s") · \(time) aloud"
@@ -186,99 +190,107 @@ struct MainView: View {
     // MARK: inspector
 
     private var inspector: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            preview
-                .padding(.top, 44).padding(.bottom, 18)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    section("Scrolling") {
-                        switchRow("Follow my voice", "waveform", $model.voiceFollow)
-                        sliderRow("Speed", value: $model.speed, range: 3...90, low: "tortoise.fill", high: "hare.fill")
-                            .disabled(model.voiceFollow).opacity(model.voiceFollow ? 0.45 : 1)
-                    }
-                    section("Appearance") {
-                        sliderRow("Text size", value: Binding(get: { Double(model.fontSize) }, set: { model.fontSize = CGFloat($0.rounded()) }),
-                                  range: 12...44, low: "textformat.size.smaller", high: "textformat.size.larger")
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Width").font(.callout)
-                            Picker("", selection: $model.sizePreset) {
-                                Text("Compact").tag(0); Text("Regular").tag(1); Text("Wide").tag(2)
-                            }
-                            .pickerStyle(.segmented).labelsHidden()
-                        }
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Font").font(.callout)
-                            Picker("", selection: $model.fontStyle) {
-                                Text("Serif").tag(0); Text("Sans").tag(1); Text("Mono").tag(2)
-                            }
-                            .pickerStyle(.segmented).labelsHidden()
-                        }
-                        switchRow("Colour wave", "sparkles", $model.border)
-                    }
-                    section("Privacy") {
-                        switchRow("Hide from screen sharing", "eye.slash", $model.ghost)
-                    }
-                }
-                .padding(.horizontal, 20).padding(.bottom, 16)
+        Form {
+            Section {
+                preview
+                    .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
             }
-            Divider()
-            Text("⌃⌥P pause · ⌃⌥R back to start · ⌃⌥↑↓ speed")
-                .font(.caption).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
+            Section("Scrolling") {
+                Toggle("Follow my voice", isOn: $model.voiceFollow)
+                LabeledContent("Speed") {
+                    Slider(value: $model.speed, in: 3...90) {
+                        Text("Speed")
+                    } minimumValueLabel: { Image(systemName: "tortoise") } maximumValueLabel: { Image(systemName: "hare") }
+                    .labelsHidden()
+                }
+                .disabled(model.voiceFollow)
+            }
+            Section("Text") {
+                Picker("Font", selection: $model.fontStyle) {
+                    Text("Serif").tag(0); Text("Sans Serif").tag(1); Text("Monospaced").tag(2)
+                }
+                LabeledContent("Size") {
+                    Slider(value: Binding(get: { Double(model.fontSize) }, set: { model.fontSize = CGFloat($0.rounded()) }), in: 12...44) {
+                        Text("Size")
+                    } minimumValueLabel: { Image(systemName: "textformat.size.smaller") } maximumValueLabel: { Image(systemName: "textformat.size.larger") }
+                    .labelsHidden()
+                }
+            }
+            Section("Prompter") {
+                Picker("Width", selection: $model.sizePreset) {
+                    Text("Compact").tag(0); Text("Regular").tag(1); Text("Wide").tag(2)
+                }
+                .pickerStyle(.segmented)
+                Toggle("Colour wave", isOn: $model.border)
+            }
         }
-        .frame(width: 300)
-        .background(.regularMaterial)
+        .formStyle(.grouped)
+        .controlSize(.small)
     }
 
     /// A live miniature of the prompter, drawn by the same view that draws the real one.
     private var preview: some View {
         let m = StageMetrics(notchW: 150, notchH: 20, bodyW: model.bodyWidth, bodyH: model.bodyHeight)
-        let scale = min(260 / m.panelSize.width, 1)
+        let scale = min(240 / m.panelSize.width, 1)
         return ZStack(alignment: .top) {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(LinearGradient(colors: [Color(red: 0.16, green: 0.19, blue: 0.33), Color(red: 0.07, green: 0.08, blue: 0.14)],
-                                     startPoint: .top, endPoint: .bottom))
+            Rectangle().fill(.quaternary)
             NotchStage(p: 1, metrics: m, model: model)
                 .scaleEffect(scale, anchor: .top)
                 .frame(width: m.panelSize.width * scale, height: m.panelSize.height * scale, alignment: .top)
         }
-        .frame(width: 260, height: m.panelSize.height * scale + 10)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+        .frame(height: m.panelSize.height * scale + 8)
         .frame(maxWidth: .infinity)
+        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Preview of the prompter")
     }
+}
 
-    private func section<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 11) {
-            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-            content()
-        }
-    }
+/// App-level settings (⌘,): things that apply to every script rather than to the one being edited.
+struct SettingsView: View {
+    @ObservedObject var model: Prompter
 
-    private func switchRow(_ title: String, _ symbol: String, _ value: Binding<Bool>) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 18)
-            Text(title).font(.callout)
-            Spacer(minLength: 8)
-            Toggle(title, isOn: value).labelsHidden().toggleStyle(.switch).controlSize(.small)
-        }
-    }
-
-    private func sliderRow(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, low: String, high: String) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(title).font(.callout)
-            HStack(spacing: 8) {
-                Image(systemName: low).font(.caption).foregroundStyle(.secondary).frame(width: 16)
-                Slider(value: value, in: range).frame(maxWidth: .infinity)
-                Image(systemName: high).font(.caption).foregroundStyle(.secondary).frame(width: 16)
+    var body: some View {
+        TabView {
+            Form {
+                Section {
+                    Toggle("Hide the prompter from screen sharing", isOn: $model.ghost)
+                } footer: {
+                    Text("Others in a call or recording won’t see it, where macOS allows this.")
+                        .foregroundStyle(.secondary)
+                }
             }
+            .formStyle(.grouped)
+            .tabItem { Label("General", systemImage: "gearshape") }
+
+            Form {
+                Section("Anywhere on your Mac") {
+                    shortcut("Show or hide the prompter", "⌃⌥Space")
+                    shortcut("Pause or resume", "⌃⌥P")
+                    shortcut("Back to the start", "⌃⌥R")
+                    shortcut("Faster / slower", "⌃⌥↑  ⌃⌥↓")
+                }
+                Section("In NotchScript") {
+                    shortcut("New script", "⌘N")
+                    shortcut("Settings", "⌘,")
+                }
+            }
+            .formStyle(.grouped)
+            .tabItem { Label("Shortcuts", systemImage: "keyboard") }
         }
+        .frame(width: 460, height: 400)
+    }
+
+    private func shortcut(_ title: String, _ keys: String) -> some View {
+        LabeledContent(title) { Text(keys).monospaced().foregroundStyle(.secondary) }
     }
 }
 
 final class EditorController: NSObject {
     private var window: NSWindow?
+    private var settingsWindow: NSWindow?
+    private let ui = WindowState()
     private let model: Prompter
     let library: ScriptLibrary
     var toggle: () -> Void = {}
@@ -286,28 +298,45 @@ final class EditorController: NSObject {
     init(model: Prompter, library: ScriptLibrary) { self.model = model; self.library = library }
 
     func snapshot(to path: String) {
-        guard let v = window?.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+        guard let v = window?.contentView?.superview ?? window?.contentView,
+              let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
         v.cacheDisplay(in: v.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
     }
 
     func show() {
         if window == nil {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 520),
-                             styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1040, height: 640),
+                             styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
+                             backing: .buffered, defer: false)
             w.title = "NotchScript"
-            w.titleVisibility = .hidden
-            w.titlebarAppearsTransparent = true
-            w.isMovableByWindowBackground = true
+            w.toolbarStyle = .unified
             w.isReleasedWhenClosed = false
-            w.contentViewController = NSHostingController(rootView: MainView(model: model, library: library, toggle: { [weak self] in self?.toggle() }))
-            w.setContentSize(NSSize(width: 1120, height: 660))
+            let host = NSHostingController(rootView: MainView(model: model, library: library, ui: ui, toggle: { [weak self] in self?.toggle() }))
+            host.sceneBridgingOptions = [.toolbars, .title]
+            w.contentViewController = host
+            w.setContentSize(NSSize(width: 1040, height: 640))
             w.center()
-            w.setFrameAutosaveName("NotchScriptMain3")
+            w.setFrameAutosaveName("NotchScriptMain4")
             window = w
         }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+    }
+
+    func showSettings() {
+        if settingsWindow == nil {
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 400),
+                             styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            w.title = "NotchScript Settings"
+            w.isReleasedWhenClosed = false
+            w.contentViewController = NSHostingController(rootView: SettingsView(model: model))
+            w.center()
+            w.setFrameAutosaveName("NotchScriptSettings")
+            settingsWindow = w
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        settingsWindow?.makeKeyAndOrderFront(nil)
     }
 }
 
@@ -360,6 +389,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         editor.toggle = { [weak self] in self?.toggle() }
         model.onHome = { [weak self] in self?.editor.show() }
         model.onClose = { [weak self] in self?.hide() }
+        model.onSettings = { [weak self] in self?.editor.showSettings() }
 
         // settings changed from the window or a menu take effect straight away
         model.$ghost.dropFirst().receive(on: RunLoop.main).sink { [weak self] on in
@@ -426,6 +456,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let app = submenu("NotchScript")
         app.addItem(withTitle: "About NotchScript", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(.separator())
+        let settings = app.addItem(withTitle: "Settings…", action: #selector(settingsAction), keyEquivalent: ",")
+        settings.target = self
         app.addItem(.separator())
         app.addItem(withTitle: "Hide NotchScript", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         let others = app.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
@@ -505,6 +538,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func toggleAction() { toggle() }
     @objc private func editAction() { editor.show() }
+    @objc private func settingsAction() { editor.showSettings() }
     @objc private func restartAction() { model.restartWithReplay() }
     @objc private func pauseAction() { model.paused.toggle() }
     @objc private func voiceAction() { model.voiceFollow.toggle() }
