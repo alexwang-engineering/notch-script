@@ -56,6 +56,37 @@ final class NotchPanel: NSPanel {
 
 // MARK: - Main window: the script and the controls
 
+/// A small rounded tile with a white symbol, the way System Settings marks its rows.
+struct SidebarTile: View {
+    var symbol: String
+    var color: Color
+
+    static let palette: [Color] = [.blue, .purple, .pink, .orange, .green, .teal, .indigo]
+    static func color(for id: String) -> Color {
+        palette[Int(id.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xffff }) % palette.count]
+    }
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 22, height: 22)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(color.gradient))
+            .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// Liquid Glass buttons on macOS 26 and later; the usual bordered look before that.
+    @ViewBuilder func glassButton(prominent: Bool = false) -> some View {
+        if #available(macOS 26.0, *) {
+            if prominent { self.buttonStyle(.glassProminent) } else { self.buttonStyle(.glass) }
+        } else {
+            if prominent { self.buttonStyle(.borderedProminent) } else { self.buttonStyle(.bordered) }
+        }
+    }
+}
+
 /// What the main window remembers while it is open (this build has no SwiftUI @State macro).
 final class WindowState: ObservableObject {
     @Published var showInspector = true
@@ -91,6 +122,7 @@ struct MainView: View {
                           systemImage: model.shown ? "stop.fill" : "play.fill")
                 }
                 .help(model.shown ? "Hide the prompter (⌃⌥Space)" : "Show the prompter at the notch (⌃⌥Space)")
+                .glassButton(prominent: true)
                 .disabled(model.tokens.isEmpty && !model.shown)
             }
             ToolbarItem(placement: .primaryAction) {
@@ -120,12 +152,15 @@ struct MainView: View {
         List(selection: Binding(get: { library.selected }, set: { if let id = $0 { library.select(id) } })) {
             Section("Scripts") {
                 ForEach(shownDocs) { doc in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(doc.title).lineLimit(1)
-                        Text("\(doc.words) word\(doc.words == 1 ? "" : "s") · \(doc.modified.formatted(.relative(presentation: .named)))")
-                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    HStack(spacing: 9) {
+                        SidebarTile(symbol: "text.alignleft", color: SidebarTile.color(for: doc.id))
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(doc.title).lineLimit(1)
+                            Text("\(doc.words) word\(doc.words == 1 ? "" : "s") · \(doc.modified.formatted(.relative(presentation: .named)))")
+                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
                     }
-                    .padding(.vertical, 2)
+                    .padding(.vertical, 3)
                     .tag(doc.id)
                     .contextMenu {
                         Button("Duplicate") { library.duplicate(doc.id) }
@@ -140,7 +175,7 @@ struct MainView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             HStack {
                 Button { library.newScript() } label: { Label("New Script", systemImage: "plus") }
-                    .buttonStyle(.borderless)
+                    .glassButton()
                     .help("New script (⌘N)")
                 Spacer()
             }
