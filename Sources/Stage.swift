@@ -104,7 +104,7 @@ struct PrompterLiquid: Shape {
         // the lens spreading along the floor
         if t > 0.03 && t < 0.36 {
             let k = easeOut((t - 0.03) / 0.19)
-            let w = lerp(18, 0.86 * W, k), h = lerp(8, 44, easeOut((t - 0.03) / 0.15))
+            let w = lerp(18, 0.86 * W, k), h = lerp(10, 46, easeOut((t - 0.025) / 0.12))
             path = path.union(Path(ellipseIn: CGRect(x: cx - w / 2, y: bottom - h + 1, width: w, height: h)))
         }
         // the body: full width, rising
@@ -197,7 +197,7 @@ struct ColourWave: View {
                 .init(color: Self.colors[4], location: 1.0)]),
                 startPoint: UnitPoint(x: (s.width / 2 - m.bodyW / 2) / max(s.width, 1), y: 0.5),
                 endPoint: UnitPoint(x: (s.width / 2 + m.bodyW / 2) / max(s.width, 1), y: 0.5))
-            let amp = 7 + 30 * level
+            let amp = 7 + 18 * level                          // stays under the last line even when loud
             let bright = Double(0.62 + 0.38 * level)
             ZStack {
                 curve(s, amp: amp * 1.6 + 8, shift: 0, closed: true).fill(gradient)

@@ -43,6 +43,12 @@ final class HotKeys {
 
 // MARK: - The overlay panel
 
+/// The prompter never becomes the key window, so without this the first click on a button
+/// would only try to focus the panel and the button would not react.
+final class FirstClickHostingView<V: View>: NSHostingView<V> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 final class NotchPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
@@ -552,7 +558,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let root = PrompterRoot(model: model, metrics: metrics, reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         // keep the same hosting view unless the geometry really changed, so the open animation always has a rendered start state
         if hostedMetrics != metrics || panel.contentView == nil {
-            panel.contentView = NSHostingView(rootView: root)
+            panel.contentView = FirstClickHostingView(rootView: root)
             hostedMetrics = metrics
         }
         panel.ignoresMouseEvents = true
