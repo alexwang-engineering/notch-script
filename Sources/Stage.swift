@@ -162,8 +162,7 @@ struct NotchStage: View, Animatable {
         let lh = model.lineHeight
         let centre = model.scrollY / lh
         let half = Int(H / lh / 2) + 2
-        // with an even number of lines the reading line is the upper one, so whole lines show instead of two halves
-        let shift: CGFloat = Int(model.visibleLines) % 2 == 0 ? -lh / 2 : 0
+        let shift: CGFloat = 0
         let first = max(0, Int(centre) - half)
         let last = min(model.lines.count - 1, Int(centre) + half)
         let indices = first <= last ? Array(first...last) : []

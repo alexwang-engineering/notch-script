@@ -216,7 +216,7 @@ final class Prompter: ObservableObject {
 
     // geometry that depends on settings
     var bodyWidth: CGFloat { [420, 520, 640][min(max(sizePreset, 0), 2)] }
-    var visibleLines: CGFloat { [2, 3, 4][min(max(sizePreset, 0), 2)] }
+    var visibleLines: CGFloat { 3 }       // the line being read, one above, one below — at every width
     var lineHeight: CGFloat { ceil(fontSize * 1.42) }
     var textWidth: CGFloat { bodyWidth - 48 }
     var bodyHeight: CGFloat { visibleLines * lineHeight + 10 + 28 }
