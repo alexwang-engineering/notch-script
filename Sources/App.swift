@@ -80,11 +80,16 @@ struct SidebarTile: View {
 extension View {
     /// Liquid Glass buttons on macOS 26 and later; the usual bordered look before that.
     @ViewBuilder func glassButton(prominent: Bool = false) -> some View {
+        // The glass styles exist only in the macOS 26 SDK (Swift 6.2); older SDKs build the fallback.
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             if prominent { self.buttonStyle(.glassProminent) } else { self.buttonStyle(.glass) }
         } else {
             if prominent { self.buttonStyle(.borderedProminent) } else { self.buttonStyle(.bordered) }
         }
+        #else
+        if prominent { self.buttonStyle(.borderedProminent) } else { self.buttonStyle(.bordered) }
+        #endif
     }
 }
 
