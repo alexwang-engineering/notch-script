@@ -1,0 +1,62 @@
+name: Build and self-test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build, render and self-test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # macos-15 builds without FoundationModels (Polish compiles out);
+        # macos-26 compiles the Apple Intelligence path as well.
+        os: [macos-15, macos-26]
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build the app
+        run: zsh build.sh
+
+      - name: Draw the prompter from the sample script
+        run: |
+          build/NotchScript.app/Contents/MacOS/NotchScript --render /tmp/render sample-for-preview.txt
+          for f in open-0 open-6 manual voice-loud empty; do
+            test -s "/tmp/render/$f.png" || { echo "missing $f.png"; exit 1; }
+          done
+
+      - name: Run the self-test (real panel, simulated speech)
+        run: |
+          build/NotchScript.app/Contents/MacOS/NotchScript --selftest /tmp/selftest &
+          pid=$!
+          for i in $(seq 1 90); do
+            [ -s /tmp/selftest/report.json ] && break
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 1
+          done
+          kill "$pid" 2>/dev/null || true
+          test -s /tmp/selftest/report.json || { echo "self-test wrote no report"; exit 1; }
+          python3 - <<'PY'
+          import json, sys
+          r = json.load(open("/tmp/selftest/report.json"))
+          c = r["checks"]
+          print(json.dumps({k: r[k] for k in ("voiceTokenReached", "voiceTokenExpected", "voiceNextWord", "panelVisibleAfterHide", "restartReopened", "shots", "lines")}, indent=1))
+          print(json.dumps(c, indent=1))
+          problems = []
+          if c.get("sections") != 3: problems.append("sections should be 3")
+          if c.get("importDocx") is not True: problems.append("Word import")
+          if c.get("polishChunks", 0) < 2: problems.append("polish chunking")
+          if r.get("voiceTokenReached") != r.get("voiceTokenExpected"): problems.append("voice follow did not reach the spoken word")
+          if r.get("restartReopened") is not True: problems.append("restart did not reopen")
+          if r.get("panelVisibleAfterHide") is not False: problems.append("panel still visible after hide")
+          if r.get("lines", 0) < 3: problems.append("script laid out into too few lines")
+          if problems:
+              sys.exit("self-test failed: " + "; ".join(problems))
+          PY
