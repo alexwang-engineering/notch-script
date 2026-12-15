@@ -91,6 +91,13 @@ Opened with no script yet, the prompter says where to add one:
 | ⌃⌥P | Pause / resume |
 | ⌃⌥R | Back to the start |
 | ⌃⌥↑ / ⌃⌥↓ | Faster / slower |
+| ⌃⌥← / ⌃⌥→ | Previous / next section |
+| ⌃⌥M | Memorise: hide more words |
+| ⌃⌥C | Live captions on or off |
+
+All of them can be changed in Settings. While the prompter is showing and NotchScript is
+the active app, Space pauses, ↑ / ↓ scroll, ← / → jump sections and Esc hides it, unless a
+text field, list or other control has the keyboard.
 
 Everything else is in the NotchScript window, the Prompter menu and the menu bar
 icon.

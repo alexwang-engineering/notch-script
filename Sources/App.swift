@@ -682,6 +682,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let captionEngine = CaptionEngine()
     private var bodyRectOnScreen = NSRect.zero
     private var hostedMetrics: StageMetrics?
+    private var hostedReduceMotion: Bool?
     private var shrinkWork: DispatchWorkItem?
     private var bag = Set<AnyCancellable>()
 
@@ -737,6 +738,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self, self.model.shown else { return e }
             if let tv = NSApp.keyWindow?.firstResponder as? NSTextView, tv.isEditable { return e }
             if NSApp.keyWindow?.firstResponder is NSTextField { return e }
+            // a focused list, slider, checkbox or button, or an open sheet, keeps its own keys
+            if let w = NSApp.keyWindow, w.attachedSheet != nil || w.isSheet { return e }
+            if let r = NSApp.keyWindow?.firstResponder, r is NSControl || r is NSTableView || r is NSCollectionView { return e }
             guard e.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return e }
             switch Int(e.keyCode) {
             case kVK_Space: self.model.paused.toggle(); self.model.markActivity(); return nil
@@ -992,9 +996,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.sharingType = model.ghost && SelfTest.dir == nil && SelfTest.liveArgs == nil ? .none : .readOnly   // a self-test run may be screen-recorded
         // one hosting view for as long as the notch is the same: size changes then animate inside it,
         // and the open animation always has a rendered start state
-        if hostedMetrics?.notchW != metrics.notchW || hostedMetrics?.notchH != metrics.notchH || panel.contentView == nil {
+        // ... and the same Reduce Motion setting, which can be switched while the app runs
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if hostedMetrics?.notchW != metrics.notchW || hostedMetrics?.notchH != metrics.notchH || hostedReduceMotion != reduceMotion || panel.contentView == nil {
+            hostedReduceMotion = reduceMotion
             let root = PrompterRoot(model: model, notchW: metrics.notchW, notchH: metrics.notchH,
-                                    reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+                                    reduceMotion: reduceMotion)
             let host = FirstClickHostingView(rootView: root)
             host.sizingOptions = []
             panel.contentView = host
