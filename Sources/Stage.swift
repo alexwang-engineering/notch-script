@@ -535,7 +535,7 @@ struct TopBar: View {
         return total > 0 ? "\(clock(model.elapsedSeconds)) / \(clock(total))" : clock(model.elapsedSeconds)
     }
 
-    private func icon(_ name: String, size: CGFloat = 10.5, dim: Double = 1, action: @escaping () -> Void) -> some View {
+    private func icon(_ name: String, _ label: String, size: CGFloat = 10.5, dim: Double = 1, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: name)
                 .font(.system(size: size, weight: .semibold))
@@ -544,6 +544,8 @@ struct TopBar: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .help(label)
     }
 
     var body: some View {
@@ -551,7 +553,7 @@ struct TopBar: View {
         let left = m.panelSize.width / 2 - m.bodyW / 2
         let right = m.panelSize.width / 2 + m.bodyW / 2
         ZStack(alignment: .topLeading) {
-            icon("house.fill", size: 10, dim: 0.62) { model.onHome?() }
+            icon("house.fill", "NotchScript window", size: 10, dim: 0.62) { model.onHome?() }
                 .position(x: left + 14, y: y)
             HStack(spacing: 4) {
                 Circle().fill(pillDot).frame(width: 4.5, height: 4.5)
@@ -576,11 +578,12 @@ struct TopBar: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(model.paused ? "Resume" : "Pause")
             .animation(Motion.ui(.smooth(duration: 0.25)), value: model.paused)
             .position(x: right - 107, y: y)
-            icon("gearshape.fill", size: 11) { model.onSettings?() }
+            icon("gearshape.fill", "Settings", size: 11) { model.onSettings?() }
                 .position(x: right - 61, y: y)
-            icon("xmark", size: 10) { model.onClose?() }
+            icon("xmark", "Hide the prompter", size: 10) { model.onClose?() }
                 .position(x: right - 15, y: y)
         }
         .frame(width: m.panelSize.width, height: m.panelSize.height, alignment: .topLeading)
