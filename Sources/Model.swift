@@ -454,7 +454,9 @@ final class Prompter: ObservableObject {
     }
 
     func tick(dt: Double, now: TimeInterval) {
-        phase += dt
+        // the colour wave is redrawn whenever phase moves (two blurs a frame); when paused and
+        // silent nothing else on screen moves, so it holds still instead of keeping the GPU busy
+        if !(paused && level == 0 && rawLevel == 0) { phase += dt }
         if shown {
             elapsed += dt
             let sec = Int(elapsed)
