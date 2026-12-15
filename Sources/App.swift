@@ -1352,6 +1352,9 @@ enum SelfTest {
         m.fontSize = 40
         r["fontChangeKeepsPlace"] = m.lineOfToken[wordBefore] == Int((m.scrollY / m.lineHeight).rounded())
         m.fontSize = savedSize
+        // Markdown: marks are dropped, a rule still splits sections, "a - b" and 2*3*4 survive
+        r["importMarkdown"] = ScriptLibrary.plainMarkdown("# Title ##\n\nSome **bold** and *soft* words, see [the notes](http://x.y).\n\n---\n\n- one\n2. two\n> said\n\nSo a - b, 2*3*4 and `code`.")
+            == "Title\n\nSome bold and soft words, see the notes.\n\n\n\none\ntwo\nsaid\n\nSo a - b, 2*3*4 and code." 
         // shortcut names
         r["shortcutDisplay"] = ShortcutAction.allCases.map { ShortcutStore.shared.combo($0).display }.joined(separator: " ")
         // camera and Apple Intelligence: just that they answer

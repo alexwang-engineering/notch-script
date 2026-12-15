@@ -135,11 +135,28 @@ final class ScriptLibrary: ObservableObject {
                                         UTType(filenameExtension: "md") ?? .plainText,
                                         UTType(filenameExtension: "docx") ?? .data]
 
+    /// Markdown as it should be read aloud: no heading marks, rules, list markers,
+    /// emphasis stars or link targets. Rules become blank lines, so they still split sections.
+    static func plainMarkdown(_ md: String) -> String {
+        let rules: [(String, String)] = [
+            (#"(?m)^[ \t]*([-*_])([ \t]*\1){2,}[ \t]*$"#, ""),          // --- *** ___
+            (#"(?m)^[ \t]{0,3}#{1,6}[ \t]+(.*?)[ \t#]*$"#, "$1"),        // # Heading ##
+            (#"(?m)^([ \t]*)(?:[-*+]|\d+[.)])[ \t]+"#, "$1"),            // - item, 1. item
+            (#"(?m)^[ \t]*>[ \t]?"#, ""),                                  // > quote
+            (#"!?\[([^\]]*)\]\([^)]*\)"#, "$1"),                         // [text](url)
+            (#"(\*\*|__)(?=\S)(.+?)(?<=\S)\1"#, "$2"),                   // **bold**
+            (#"(?<![*\w])\*(?=\S)(.+?)(?<=\S)\*(?![*\w])"#, "$1"),        // *italic*
+            (#"`([^`]*)`"#, "$1"),                                          // `code`
+        ]
+        return rules.reduce(md) { $0.replacingOccurrences(of: $1.0, with: $1.1, options: .regularExpression) }
+    }
+
     /// Reads plain text, Markdown, RTF and Word files as plain text.
     static func readText(_ url: URL) -> String? {
         let ext = url.pathExtension.lowercased()
         if ["txt", "md", "markdown", "text"].contains(ext) || ext.isEmpty {
-            return decode(url)
+            let text = decode(url)
+            return ["md", "markdown"].contains(ext) ? text.map(plainMarkdown) : text
         }
         var opts: [NSAttributedString.DocumentReadingOptionKey: Any] = [:]
         switch ext {
