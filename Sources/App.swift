@@ -273,7 +273,7 @@ struct MainView: View {
                         .padding(.horizontal, 16).padding(.top, 8)
                         .environment(\.layoutDirection, model.rtl ? .rightToLeft : .leftToRight)
                     if model.script.isEmpty {
-                        Text("Type, paste or dictate your script. Leave a blank line between sections.")
+                        Text("Type, paste or dictate your script. Leave a blank line between sections.\n\nPress \(ShortcutStore.shared.combo(.toggle).display) to show it under the notch, wherever you are.")
                             .font(.body).foregroundStyle(.tertiary)
                             .padding(.horizontal, 21).padding(.top, 8)
                             .allowsHitTesting(false)
