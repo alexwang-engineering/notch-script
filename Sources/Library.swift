@@ -44,6 +44,9 @@ final class ScriptLibrary: ObservableObject {
             select(docs.first { $0.id == last }?.id ?? docs[0].id)
         }
         model.$script.dropFirst().sink { [weak self] text in self?.scriptChanged(text) }.store(in: &bag)
+        // Scripts added, renamed or removed in Finder show up when you come back to NotchScript.
+        NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+            .sink { [weak self] _ in self?.reload() }.store(in: &bag)
     }
 
     private func url(_ id: String) -> URL { dir.appendingPathComponent(id + ".txt") }
