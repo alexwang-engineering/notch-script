@@ -1309,6 +1309,7 @@ enum SelfTest {
         r["sectionJumps"] = "\(l1),\(l2),\(l3)"
         // memorise: roughly a quarter / half / three quarters of 400 words hidden
         var shares: [Int] = []
+        r["polishChunksChinese"] = checkPolishChunksChinese()
         for level in 1...3 {
             m.memorize = level
             shares.append((0..<400).filter { m.hidden($0) }.count * 100 / 400)
