@@ -679,6 +679,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var keyMonitor: Any?
     private let camera = CameraWatcher()
     private var shownByCamera = false
+    /// Counts shows and hides, so a delayed step of one that was overtaken does nothing.
+    private var showHideCount = 0
     private let captionEngine = CaptionEngine()
     private var bodyRectOnScreen = NSRect.zero
     private var hostedMetrics: StageMetrics?
@@ -1068,7 +1070,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.orderFrontRegardless()
         panel.displayIfNeeded()
         // start the pour only after the closed state has been drawn once
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) { self.model.shown = true }
+        showHideCount += 1
+        let thisShow = showHideCount
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
+            guard thisShow == self.showHideCount else { return }   // hidden again in the meantime
+            self.model.shown = true
+        }
         lastTick = CACurrentMediaTime()
         if link == nil {
             // driven by the display's own refresh (60 or 120 Hz), so every frame lands on a screen refresh
@@ -1091,8 +1098,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel?.ignoresMouseEvents = true
         voice.stop()
         readingKeys.forEach(HotKeys.shared.unregister); readingKeys = []
+        showHideCount += 1
+        let thisHide = showHideCount
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-            guard let self, !self.model.shown else { return }
+            guard let self, thisHide == self.showHideCount, !self.model.shown else { return }   // not if shown again since
             self.panel?.orderOut(nil)
             self.link?.invalidate(); self.link = nil
         }
