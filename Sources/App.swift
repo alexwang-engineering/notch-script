@@ -99,6 +99,7 @@ final class WindowState: ObservableObject {
     @Published var polishProgress = 0.0
     @Published var polished: String?
     @Published var polishError: String?
+    var polishRun = 0   // the latest press of Polish; an older run that finishes late changes nothing
 }
 
 /// The main window, laid out the way Mac apps are: a source-list sidebar of scripts and folders on the
@@ -466,20 +467,24 @@ struct PolishSheet: View {
     private func run() {
         let text = model.script
         let tone = ui.tone
+        ui.polishRun += 1
+        let thisRun = ui.polishRun
         ui.polishing = true
         ui.polishError = nil
         ui.polishProgress = 0
         Task {
             do {
                 let out = try await Polisher.polish(text, tone: tone) { p in
-                    DispatchQueue.main.async { ui.polishProgress = p }
+                    DispatchQueue.main.async { if thisRun == ui.polishRun { ui.polishProgress = p } }
                 }
                 await MainActor.run {
+                    guard thisRun == ui.polishRun else { return }
                     ui.polishing = false
-                    if Polisher.resultStillFits(source: text, current: model.script, sheetOpen: ui.showPolish) { ui.polished = out }
+                    if Polisher.resultStillFits(source: text, current: model.script, sheetOpen: ui.showPolish), tone == ui.tone { ui.polished = out }
                 }
             } catch {
                 await MainActor.run {
+                    guard thisRun == ui.polishRun else { return }
                     ui.polishing = false
                     if Polisher.resultStillFits(source: text, current: model.script, sheetOpen: ui.showPolish) { ui.polishError = error.localizedDescription }
                 }
