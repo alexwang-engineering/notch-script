@@ -154,14 +154,16 @@ final class ScriptLibrary: ObservableObject {
     func importFiles(_ urls: [URL], into folder: String = "") -> Int {
         flush()
         var last: String?
+        var made = 0
         for u in urls {
             let access = u.startAccessingSecurityScopedResource()
             defer { if access { u.stopAccessingSecurityScopedResource() } }
-            guard let text = Self.readText(u), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+            guard Self.looksImportable(u), let text = Self.readText(u), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
             last = create(text: text, in: folder)
+            made += 1
         }
         if let last { select(last) }
-        return last == nil ? 0 : urls.count
+        return made
     }
 
     func importWithPanel() {

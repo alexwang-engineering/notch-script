@@ -1303,6 +1303,7 @@ enum SelfTest {
         m.rebuild(resetPosition: true)
         r["sections"] = m.sectionStarts.count
         func line() -> Int { Int((m.scrollDestination / m.lineHeight).rounded()) }
+        r["importGuard"] = ScriptLibrary.checkLooksImportable()
         m.jumpSection(1); let l1 = line()
         m.jumpSection(1); let l2 = line()
         m.jumpSection(-1); let l3 = line()
