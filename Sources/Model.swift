@@ -161,7 +161,7 @@ final class Prompter: ObservableObject {
     @Published private(set) var tokens: [Token] = []
     @Published private(set) var lines: [ScriptLine] = []
     private(set) var units: [MatchUnit] = []
-    private var lineOfToken: [Int] = []
+    private(set) var lineOfToken: [Int] = []
 
     // live state
     /// Values that change on every frame live in `live`, so only the few views that draw them redraw each
@@ -287,6 +287,7 @@ final class Prompter: ObservableObject {
     var bodyWidth: CGFloat { CGFloat(min(max(widthPt, 300), 680)) }
     var visibleLines: CGFloat { CGFloat(min(max(lineCount, 2), 6)) }
     var lineHeight: CGFloat { ceil(fontSize * 1.36) }
+    private var builtLineHeight: CGFloat = 1
     var textWidth: CGFloat { bodyWidth - 54 }
     var bodyHeight: CGFloat { visibleLines * lineHeight + 10 + 30 }
     var nsFont: NSFont {
@@ -321,7 +322,8 @@ final class Prompter: ObservableObject {
 
     func rebuild(resetPosition: Bool) {
         layoutRevision += 1
-        let oldLine = lines.isEmpty ? 0 : Int((scrollY / max(lineHeight, 1)).rounded())
+        // scrollY was laid out with the line height of the last build, which a font change has already replaced
+        let oldLine = lines.isEmpty ? 0 : Int((scrollY / max(builtLineHeight, 1)).rounded())
         let oldToken = oldLine < lines.count ? lines[oldLine].tokens.lowerBound : 0
         tokens = ScriptParser.tokens(script)
         units = ScriptParser.units(tokens)
@@ -350,6 +352,7 @@ final class Prompter: ObservableObject {
         if start < tokens.count { out.append(ScriptLine(tokens: start..<tokens.count)) }
         lines = out
         lineOfToken = map
+        builtLineHeight = lineHeight
         // a section starts on the first line and on the first line after every blank line
         var starts: [Int] = []
         for (i, l) in out.enumerated() where !l.tokens.isEmpty && (i == 0 || out[i - 1].tokens.isEmpty) { starts.append(i) }
