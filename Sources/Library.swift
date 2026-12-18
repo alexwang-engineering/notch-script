@@ -23,6 +23,7 @@ final class ScriptLibrary: ObservableObject {
     @Published var renaming: String?                   // folder being renamed
     @Published var renameText = ""
     @Published var saveProblem: String?                // saving fails: said once ("" once seen), nil when it works again
+    private var unsaved: (id: String, problem: String)?  // the open script's last save failed
 
     private let dir: URL
     private let model: Prompter
@@ -203,6 +204,11 @@ final class ScriptLibrary: ObservableObject {
     func select(_ id: String) {
         guard id != selected || model.script.isEmpty else { return }
         flush()
+        // Its words exist only on screen: switching would throw them away, so say so again and stay.
+        if let u = unsaved, u.id == selected, FileManager.default.fileExists(atPath: url(u.id).path) {
+            saveProblem = u.problem
+            return
+        }
         selected = id
         UserDefaults.standard.set(id, forKey: "selectedScript")
         loading = true
@@ -233,6 +239,7 @@ final class ScriptLibrary: ObservableObject {
         let w = DispatchWorkItem { [weak self] in
             let problem = Self.save(text, to: target)
             guard let self else { return }
+            self.unsaved = problem.map { (id, $0) }
             if problem == nil { self.saveProblem = nil } else if self.saveProblem == nil { self.saveProblem = problem }
             if problem == nil, let i = self.docs.firstIndex(where: { $0.id == id }) { self.docs[i].modified = Date() }
         }

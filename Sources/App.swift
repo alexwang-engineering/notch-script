@@ -1307,6 +1307,7 @@ enum SelfTest {
         let nowhere = URL(fileURLWithPath: "/nonexistent-\(UUID().uuidString)/script.txt")
         let ok = FileManager.default.temporaryDirectory.appendingPathComponent("ns-save-\(UUID().uuidString).txt")
         r["saveProblem"] = ScriptLibrary.save("words", to: nowhere) != nil && ScriptLibrary.save("words", to: ok) == nil
+        r["saveKeepsWords"] = ScriptLibrary.checkSaveKeepsWords()
         try? FileManager.default.removeItem(at: ok)
         // and through the library: a folder that cannot be written to is said once, and cleared when saving works again
         let chosenBefore = UserDefaults.standard.string(forKey: "selectedScript")
