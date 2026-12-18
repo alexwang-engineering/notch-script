@@ -44,6 +44,42 @@ final class ScriptLibrary: ObservableObject {
             select(docs.first { $0.id == last }?.id ?? docs[0].id)
         }
         model.$script.dropFirst().sink { [weak self] text in self?.scriptChanged(text) }.store(in: &bag)
+        // Scripts added, renamed or removed in Finder show up when you come back to NotchScript.
+        NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+            .sink { [weak self] _ in self?.reloadFromOutside() }.store(in: &bag)
+        NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)
+            .sink { [weak self] _ in self?.noteTextOnDisk() }.store(in: &bag)
+    }
+
+    /// The open script as it was on disk when you left NotchScript.
+    private var textOnLeaving: String?
+
+    private func noteTextOnDisk() {
+        flush()
+        textOnLeaving = selected.flatMap { try? String(contentsOf: url($0), encoding: .utf8) }
+    }
+
+    /// The open script was edited in another app meanwhile: show that text, or the next keystroke
+    /// would save the old one over it. Words that are only on screen (a save that failed, or text
+    /// added while away) are never replaced.
+    private func takeOutsideEdit() {
+        defer { textOnLeaving = nil }
+        guard let sel = selected, let before = textOnLeaving, model.script == before,
+              let now = try? String(contentsOf: url(sel), encoding: .utf8), now != before else { return }
+        loading = true
+        model.script = now
+        loading = false
+    }
+
+    /// The open script was renamed or deleted in Finder: open another one, rather than
+    /// writing the old file back on the next keystroke.
+    private func reloadFromOutside() {
+        takeOutsideEdit()
+        reload()
+        guard let sel = selected, !docs.contains(where: { $0.id == sel }),
+              !FileManager.default.fileExists(atPath: url(sel).path) else { return }
+        saveWork?.cancel(); saveWork = nil
+        if let first = docs.first { select(first.id) } else { select(create()) }
     }
 
     private func url(_ id: String) -> URL { dir.appendingPathComponent(id + ".txt") }

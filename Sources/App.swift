@@ -1327,6 +1327,7 @@ enum SelfTest {
         m.fontStyle = 0
         // import: write a Word file with AppKit, read it back through the importer
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("ns-import-\(UUID().uuidString).docx")
+        r["outsideChanges"] = ScriptLibrary.checkOutsideChanges()
         let doc = NSAttributedString(string: "Imported heading\n\nThe body of an imported Word file.")
         if let data = try? doc.data(from: NSRange(location: 0, length: doc.length), documentAttributes: [.documentType: NSAttributedString.DocumentType.officeOpenXML]) {
             try? data.write(to: tmp)
