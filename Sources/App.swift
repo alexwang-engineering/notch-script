@@ -1352,6 +1352,8 @@ enum SelfTest {
         var report: [String: Any] = [:]
         report["checks"] = featureChecks(m)
         report["bracketNotes"] = ScriptParser.checkBracketNotes()
+        m.script = "Good evening [pause] everyone\n\n大家好【看观众】今天"
+        report["noteTokens"] = m.noteTokens.sorted().map { m.tokens[$0].text }.joined(separator: " ")
         m.script = script
         m.rebuild(resetPosition: true)
         var shots = 0

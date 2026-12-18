@@ -159,6 +159,8 @@ final class LiveState: ObservableObject {
 final class Prompter: ObservableObject {
     // script and layout
     @Published var script: String = "" { didSet { if script != oldValue { rebuild(resetPosition: false); saveScript() } } }
+    /// Words in [brackets]: notes to the speaker, drawn fainter than the words to say.
+    private(set) var noteTokens: Set<Int> = []
     @Published private(set) var tokens: [Token] = []
     @Published private(set) var lines: [ScriptLine] = []
     private(set) var units: [MatchUnit] = []
@@ -326,6 +328,7 @@ final class Prompter: ObservableObject {
         let oldToken = oldLine < lines.count ? lines[oldLine].tokens.lowerBound : 0
         tokens = ScriptParser.tokens(script)
         units = ScriptParser.units(tokens)
+        noteTokens = ScriptParser.noteTokens(tokens)
         // greedy line breaking with real glyph widths
         let attrs: [NSAttributedString.Key: Any] = [.font: nsFont]
         let spaceW = (" " as NSString).size(withAttributes: attrs).width
