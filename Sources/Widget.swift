@@ -36,7 +36,7 @@ private struct Content: View {
         .scaleEffect(shown ? 1 : 0.92, anchor: .top)
         .offset(y: shown ? 0 : -10)
         .opacity(shown ? 1 : 0)
-        .animation(.spring(response: 0.42, dampingFraction: 0.82), value: shown)
+        .animation(Motion.ui(.spring(response: 0.42, dampingFraction: 0.82)), value: shown)
         .frame(width: ProgressWidget.size.width + 24, height: ProgressWidget.size.height + 24)
         .accessibilityElement(children: .combine)
     }
@@ -71,7 +71,7 @@ private struct Content: View {
                     .trim(from: 0, to: max(value, 0.001))
                     .stroke(color, style: StrokeStyle(lineWidth: 6, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                    .animation(.easeOut(duration: 0.25), value: value)
+                    .animation(Motion.ui(.easeOut(duration: 0.25)), value: value)
                 Image(systemName: symbol)
                     .contentTransition(.symbolEffect(.replace))
                     .animation(Motion.ui(.smooth(duration: 0.3)), value: symbol)
