@@ -1321,6 +1321,8 @@ enum SelfTest {
         // a presenter clicker page: all but one of the lines shown, and back
         m.script = String(repeating: "Words to read out loud on a line. ", count: 80)
         m.rebuild(resetPosition: true)
+        m.restart()   // no glide left over from the checks above
+        m.restart()   // no glide left over from the checks above
         m.page(1); let down = line()
         m.page(-1); let up = line()
         r["clickerPage"] = "\(down),\(up) of \(Int(m.visibleLines))"
