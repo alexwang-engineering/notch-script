@@ -135,6 +135,7 @@ enum ScriptParser {
     }
 
     static func speechLocale(for script: String) -> Locale {
+        if let cjk = cjkLocale(for: String(script.prefix(2000))) { return cjk }
         let r = NLLanguageRecognizer()
         r.processString(String(script.prefix(2000)))
         switch r.dominantLanguage {
