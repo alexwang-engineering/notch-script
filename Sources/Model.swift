@@ -176,7 +176,7 @@ final class Prompter: ObservableObject {
     @Published var hovering = false
     var level: CGFloat = 0 { didSet { if live.level != level { live.level = level } } }   // eased every frame from rawLevel
     var rawLevel: CGFloat = 0
-    @Published var voiceState: VoiceState = .off
+    @Published var voiceState: VoiceState = .off { didSet { noteVoiceProblem() } }
     var phase: Double = 0 { didSet { live.phase = phase } }
     var elapsed: Double = 0                       // seconds the prompter has been open
     @Published var elapsedSeconds = 0
@@ -273,6 +273,23 @@ final class Prompter: ObservableObject {
     }
 
     var persist = true
+
+    /// Why Follow My Voice could not start, kept after the prompter closes so the window can say it.
+    @Published private(set) var voiceProblem: String?
+
+    private func noteVoiceProblem() {
+        switch voiceState {
+        case .denied(let why): if voiceProblem != why { voiceProblem = why }
+        case .following, .pace: if voiceProblem != nil { voiceProblem = nil }
+        default: break
+        }
+    }
+
+    /// The Privacy pane to send someone to, when the problem is a permission they can turn on.
+    static func privacySettings(for problem: String) -> URL? {
+        guard problem.contains("Microphone access") else { return nil }
+        return URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")
+    }
 
     private func saveScript() {
         guard persist else { return }
