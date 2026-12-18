@@ -1314,6 +1314,7 @@ enum SelfTest {
             shares.append((0..<400).filter { m.hidden($0) }.count * 100 / 400)
         }
         m.memorize = 4; shares.append((0..<400).filter { m.hidden($0) }.count * 100 / 400)
+        r["pdfImport"] = checkPDFImport()
         m.memorize = 0
         r["memorisePercent"] = shares.map(String.init).joined(separator: ",")
         // timer target
