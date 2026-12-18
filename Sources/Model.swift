@@ -95,9 +95,9 @@ enum ScriptParser {
                 } else { run.append(c) }
             }
             if !run.isEmpty { out.append(run) }
-            return out.map(numberKey)
+            return out.flatMap(numberKeys)
         }
-        return [numberKey(String(kept))]
+        return numberKeys(String(kept))
     }
 
     static func units(_ tokens: [Token]) -> [MatchUnit] {
