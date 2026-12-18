@@ -667,8 +667,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             lib.reload()
             return lib
         }
+        if SelfTest.dir != nil || SelfTest.speechArgs != nil || SelfTest.liveArgs != nil {
+            // test runs edit the script; they get a folder of their own, never the user's scripts
+            let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("notchscript-test-\(UUID().uuidString)")
+            testFolder = tmp
+            let chosen = UserDefaults.standard.string(forKey: "selectedScript")
+            let lib = ScriptLibrary(model: model, directory: tmp)
+            UserDefaults.standard.set(chosen, forKey: "selectedScript")   // opening it picked a test script; keep the user's choice
+            return lib
+        }
         return ScriptLibrary(model: model)
     }()
+    private var testFolder: URL?
     private lazy var editor = EditorController(model: model, library: library)
     private let voice = VoiceFollower()
     private var link: CADisplayLink?
@@ -779,6 +789,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         if SelfTest.dir == nil && SelfTest.speechArgs == nil && SelfTest.liveArgs == nil { library.flush() }
+        if let testFolder { try? FileManager.default.removeItem(at: testFolder) }   // a test run's own scripts
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
