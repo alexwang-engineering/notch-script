@@ -493,6 +493,10 @@ struct SettingsView: View {
                 Section("Look") {
                     Toggle("Liquid Glass prompter", isOn: $model.glass)
                     Toggle("Progress widget while presenting", isOn: $model.widget)
+                    Picker("Show the prompter on", selection: $model.externalDisplay) {
+                        Text("The screen with the notch").tag(false)
+                        Text("An external display").tag(true)
+                    }
                 }
                 Section("Behaviour") {
                     LabeledContent("Hide when idle") {
@@ -728,6 +732,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }.store(in: &bag)
         captionEngine.onText = { [weak self] t in self?.model.captionText = t }
         captionEngine.onNote = { [weak self] n in self?.model.captionNote = n }
+        model.$externalDisplay.dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
+            if self?.model.shown == true { self?.relayout() }
+        }.store(in: &bag)
         model.onAutoHide = { [weak self] in self?.hide() }
 
         ShortcutStore.shared.onChange = { [weak self] in self?.registerShortcuts() }
@@ -957,7 +964,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: show / hide
 
     private func targetScreen() -> NSScreen? {
-        NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main ?? NSScreen.screens.first
+        let screens = NSScreen.screens
+        guard let i = Self.screenIndex(notched: screens.map { $0.safeAreaInsets.top > 0 }, external: model.externalDisplay) else {
+            return NSScreen.main
+        }
+        return screens[i]
+    }
+
+    /// The screen the prompter opens on: under the notch, or, when asked, the first screen without one
+    /// (an external display with its own camera). Either way it falls back to the other kind, then the first.
+    static func screenIndex(notched: [Bool], external: Bool) -> Int? {
+        notched.firstIndex(of: !external) ?? (notched.isEmpty ? nil : 0)
     }
 
     private func computeMetrics(for screen: NSScreen) -> StageMetrics {
@@ -1338,6 +1355,15 @@ enum SelfTest {
         // camera and Apple Intelligence: just that they answer
         r["cameraInUse"] = CameraWatcher.cameraInUse()
         r["polishAvailable"] = Polisher.unavailableReason() ?? "yes"
+        // which screen: the notch by default, an external display when asked, falling back either way
+        r["screenChoice"] = [
+            AppDelegate.screenIndex(notched: [false, true], external: false) == 1,
+            AppDelegate.screenIndex(notched: [true, false], external: true) == 1,
+            AppDelegate.screenIndex(notched: [true], external: true) == 0,
+            AppDelegate.screenIndex(notched: [false], external: false) == 0,
+            AppDelegate.screenIndex(notched: [], external: false) == nil,
+        ].allSatisfy { $0 }
+        r["screens"] = NSScreen.screens.count
         r["polishChunks"] = Polisher.chunks(String(repeating: "word ", count: 250) + "\n\n" + String(repeating: "more ", count: 250)).count
         return r
     }
