@@ -30,10 +30,19 @@ place of a desktop. The window screenshot is of the app running on macOS 27.*
   scrolls while you speak and waits when you stop.
 - **Hide from Screen Sharing.** The window is marked as not shareable
   (`NSWindow.sharingType = .none`), so people on the call do not see it.
-- **Voice Glow Border.** The coloured line along the bottom swells with the
+- **Colour Wave.** The coloured line along the bottom swells with the
   level of your voice.
-- **Nothing leaves the Mac.** Scripts are stored locally and speech is
+- **Nothing leaves the Mac.** Scripts are plain `.txt` files in
+  `~/Library/Application Support/NotchScript/Scripts`, and speech is
   recognised on the device.
+- **And more in the window:** Memorise levels that hide more of the words,
+  live captions of what the Mac is playing, Polish (an Apple Intelligence
+  rewrite, ⇧⌘P), dictation into the script (⇧⌘D), a progress widget while
+  presenting, showing the prompter when a camera turns on, and an auto-hide
+  timer.
+
+Follow My Voice is off until you turn it on; hiding from screen sharing is on
+from the start.
 
 ## How it works
 
@@ -111,7 +120,7 @@ permission again after each rebuild.
 
 - `NotchScript --render <dir> <script.txt>` writes PNG pictures of the prompter
   without showing a window (the pictures on this page).
-- `--selftest <dir>` runs the real panel for 13 seconds and writes frames plus
+- `--selftest <dir>` runs the real panel for about 16 seconds and writes frames plus
   `report.json` with frame pacing, pause and voice-matcher results.
 - `--speechtest <audio> <out.json>` runs real on-device recognition on an audio
   file through the same matcher.
