@@ -69,7 +69,7 @@ final class VoiceFollower {
     private func begin(locale: Locale, speechAllowed: Bool) {
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else { fail("No microphone was found."); return }
+        guard format.sampleRate > 0, format.channelCount > 0 else { fail("No microphone was found. Connect one, or choose an input in System Settings › Sound."); return }
         if tapInstalled { input.removeTap(onBus: 0) }
         tapInstalled = true
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
