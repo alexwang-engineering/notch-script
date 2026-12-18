@@ -220,6 +220,7 @@ struct MainView: View {
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .help("New folder or import")
+                .accessibilityLabel("Library Actions")   // VoiceOver would otherwise read "ellipsis"
             }
             .padding(.horizontal, 12).padding(.vertical, 8)
         }
