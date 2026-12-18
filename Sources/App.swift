@@ -823,6 +823,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // the sidebar's right-click actions, reachable from the keyboard and VoiceOver too
         file.addItem(withTitle: "Duplicate Script", action: #selector(duplicateAction), keyEquivalent: "").target = self
         file.addItem(withTitle: "Move Script to Trash…", action: #selector(trashAction), keyEquivalent: "").target = self
+        file.addItem(withTitle: "Rename Folder…", action: #selector(renameFolderAction), keyEquivalent: "").target = self
+        file.addItem(withTitle: "Remove Folder (keep scripts)", action: #selector(removeFolderAction), keyEquivalent: "").target = self
 
         let edit = submenu("Edit")
         edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
@@ -923,6 +925,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func trashAction() {   // asks first, as the sidebar's Move to Trash does
         guard let doc = library.docs.first(where: { $0.id == library.selected }) else { return }
         editor.show(); library.pendingDelete = doc
+    }
+    /// The folder of the open script; outside any folder there is nothing to rename or remove.
+    @objc private func renameFolderAction() {
+        let folder = library.selectedFolder
+        guard !folder.isEmpty else { NSSound.beep(); return }
+        editor.show(); library.renaming = folder; library.renameText = folder
+    }
+    @objc private func removeFolderAction() {
+        let folder = library.selectedFolder
+        guard !folder.isEmpty else { NSSound.beep(); return }
+        library.removeFolder(folder)
     }
     @objc private func dictateAction() { editor.dictate() }
     @objc private func polishAction() { editor.showPolish() }
