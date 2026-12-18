@@ -1333,6 +1333,29 @@ enum SelfTest {
             r["importDocx"] = ScriptLibrary.readText(tmp)?.contains("imported Word file") == true
             try? FileManager.default.removeItem(at: tmp)
         }
+        // Word paragraphs (one line break apart) become sections
+        r["wordParagraphSections"] = ScriptLibrary.paragraphsAsSections("Intro\nFirst para.\nSecond para.\n\nAfter empty.") == "Intro\n\nFirst para.\n\nSecond para.\n\nAfter empty."
+        // a Chinese text file saved as GBK, and one saved as UTF-16 by Notepad
+        let gbk = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)))
+        r["importEncodings"] = [gbk, String.Encoding.utf16].map { enc -> Bool in
+            let f = FileManager.default.temporaryDirectory.appendingPathComponent("ns-enc-\(UUID().uuidString).txt")
+            defer { try? FileManager.default.removeItem(at: f) }
+            guard let data = "你好世界, hello".data(using: enc), (try? data.write(to: f)) != nil else { return false }
+            return ScriptLibrary.readText(f) == "你好世界, hello"
+        }.allSatisfy { $0 }
+        // a bigger font keeps the reader on the same words
+        let savedSize = m.fontSize
+        m.script = (1...60).map { "Paragraph \($0) has a few words in it." }.joined(separator: "\n\n")
+        m.fontSize = 24
+        m.scrollY = CGFloat(30) * m.lineHeight
+        let wordBefore = m.lines[30].tokens.lowerBound
+        m.fontSize = 40
+        r["fontChangeKeepsPlace"] = m.lineOfToken[wordBefore] == Int((m.scrollY / m.lineHeight).rounded())
+        r["folderRenameClash"] = ScriptLibrary.checkFolderRenameClash()
+        m.fontSize = savedSize
+        // Markdown: marks are dropped, a rule still splits sections, "a - b" and 2*3*4 survive
+        r["importMarkdown"] = ScriptLibrary.plainMarkdown("# Title ##\n\nSome **bold** and *soft* words, see [the notes](http://x.y).\n\n---\n\n- one\n2. two\n> said\n\nSo a - b, 2*3*4 and `code`.")
+            == "Title\n\nSome bold and soft words, see the notes.\n\n\n\none\ntwo\nsaid\n\nSo a - b, 2*3*4 and code." 
         // shortcut names
         r["shortcutDisplay"] = ShortcutAction.allCases.map { ShortcutStore.shared.combo($0).display }.joined(separator: " ")
         // camera and Apple Intelligence: just that they answer
