@@ -170,8 +170,7 @@ struct MainView: View {
     // MARK: sidebar
 
     private func docs(in folder: String) -> [ScriptDoc] {
-        let q = ui.query.trimmingCharacters(in: .whitespaces)
-        return library.docs.filter { $0.folder == folder && (q.isEmpty || $0.title.localizedCaseInsensitiveContains(q)) }
+        library.docs.filter { $0.folder == folder && $0.matches(ui.query) }
     }
 
     private var sidebar: some View {
@@ -1302,6 +1301,11 @@ enum SelfTest {
         m.script = "One two three four.\n\nFive six seven eight.\n\nNine ten eleven twelve."
         m.rebuild(resetPosition: true)
         r["sections"] = m.sectionStarts.count
+        // library search looks inside the scripts, not just at their first lines
+        let found = ScriptDoc(id: "x", folder: "", title: "Quarterly update", words: 9, modified: .now,
+                              text: "Quarterly update\n\nThe café budget is fine.")
+        r["searchText"] = [found.matches("CAFE"), found.matches("budget"), found.matches("quarterly"), !found.matches("pizza"), found.matches(" ")]
+            .allSatisfy { $0 }
         func line() -> Int { Int((m.scrollDestination / m.lineHeight).rounded()) }
         m.jumpSection(1); let l1 = line()
         m.jumpSection(1); let l2 = line()
