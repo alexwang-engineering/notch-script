@@ -332,8 +332,10 @@ final class Prompter: ObservableObject {
         var map = [Int](repeating: 0, count: tokens.count)
         var start = 0
         var width: CGFloat = 0
+        var widths: [String: CGFloat] = [:]
         for (i, t) in tokens.enumerated() {
-            let w = (t.text as NSString).size(withAttributes: attrs).width
+            let w: CGFloat   // a word is measured once per build: a long script repeats most of its words
+            if let known = widths[t.text] { w = known } else { w = (t.text as NSString).size(withAttributes: attrs).width; widths[t.text] = w }
             if i > start || !out.isEmpty || i > 0 {
                 if t.breaksBefore > 0 {
                     if i > start { out.append(ScriptLine(tokens: start..<i)) }
