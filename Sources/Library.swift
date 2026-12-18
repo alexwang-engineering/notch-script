@@ -134,6 +134,7 @@ final class ScriptLibrary: ObservableObject {
 
     /// Reads plain text, Markdown, RTF and Word files as plain text.
     static func readText(_ url: URL) -> String? {
+        let url = resolvedAlias(url)
         let ext = url.pathExtension.lowercased()
         if ["txt", "md", "markdown", "text"].contains(ext) || ext.isEmpty {
             return (try? String(contentsOf: url, encoding: .utf8)) ?? (try? String(contentsOf: url, encoding: .isoLatin1))
