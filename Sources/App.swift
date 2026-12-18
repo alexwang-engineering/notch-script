@@ -230,7 +230,7 @@ struct MainView: View {
             SidebarTile(symbol: "text.alignleft", color: SidebarTile.color(for: doc.id))
             VStack(alignment: .leading, spacing: 1) {
                 Text(doc.title).lineLimit(1)
-                Text("\(doc.words) word\(doc.words == 1 ? "" : "s") · \(doc.modified.formatted(.relative(presentation: .named)))")
+                Text("\(doc.words) word\(doc.words == 1 ? "" : "s")\(ScriptDoc.speakingTime(words: doc.words)) · \(doc.modified.formatted(.relative(presentation: .named)))")
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
         }
@@ -1339,6 +1339,7 @@ enum SelfTest {
         r["cameraInUse"] = CameraWatcher.cameraInUse()
         r["polishAvailable"] = Polisher.unavailableReason() ?? "yes"
         r["polishChunks"] = Polisher.chunks(String(repeating: "word ", count: 250) + "\n\n" + String(repeating: "more ", count: 250)).count
+        r["sidebarSpeakingTime"] = [10, 75, 450, 1234].map { ScriptDoc.speakingTime(words: $0) } == ["", " · 1 min", " · 3 min", " · 8 min"]
         return r
     }
 
