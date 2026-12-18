@@ -56,7 +56,9 @@ final class ScriptLibrary: ObservableObject {
 
     private static func wordCount(_ text: String) -> Int {
         var n = 0
-        text.enumerateSubstrings(in: text.startIndex..<text.endIndex, options: [.byWords, .substringNotRequired]) { _, _, _, _ in n += 1 }
+        text.enumerateSubstrings(in: text.startIndex..<text.endIndex, options: [.byWords, .substringNotRequired]) { _, r, _, _ in
+            if !text[r].allSatisfy(\.isWhitespace) { n += 1 }
+        }
         return n
     }
 
