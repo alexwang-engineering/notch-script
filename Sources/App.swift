@@ -1333,6 +1333,15 @@ enum SelfTest {
         m.memorize = 4; shares.append((0..<400).filter { m.hidden($0) }.count * 100 / 400)
         m.memorize = 0
         r["memorisePercent"] = shares.map(String.init).joined(separator: ",")
+        // which screen: the notch by default, an external display when asked, falling back either way
+        r["screenChoice"] = [
+            AppDelegate.screenIndex(notched: [false, true], external: false) == 1,
+            AppDelegate.screenIndex(notched: [true, false], external: true) == 1,
+            AppDelegate.screenIndex(notched: [true], external: true) == 0,
+            AppDelegate.screenIndex(notched: [false], external: false) == 0,
+            AppDelegate.screenIndex(notched: [], external: false) == nil,
+        ].allSatisfy { $0 }
+        r["screens"] = NSScreen.screens.count
         // timer target
         m.targetMinutes = 3; r["targetSeconds"] = m.targetSeconds; m.targetMinutes = 0
         // settings that change the layout
@@ -1355,15 +1364,6 @@ enum SelfTest {
         // camera and Apple Intelligence: just that they answer
         r["cameraInUse"] = CameraWatcher.cameraInUse()
         r["polishAvailable"] = Polisher.unavailableReason() ?? "yes"
-        // which screen: the notch by default, an external display when asked, falling back either way
-        r["screenChoice"] = [
-            AppDelegate.screenIndex(notched: [false, true], external: false) == 1,
-            AppDelegate.screenIndex(notched: [true, false], external: true) == 1,
-            AppDelegate.screenIndex(notched: [true], external: true) == 0,
-            AppDelegate.screenIndex(notched: [false], external: false) == 0,
-            AppDelegate.screenIndex(notched: [], external: false) == nil,
-        ].allSatisfy { $0 }
-        r["screens"] = NSScreen.screens.count
         r["polishChunks"] = Polisher.chunks(String(repeating: "word ", count: 250) + "\n\n" + String(repeating: "more ", count: 250)).count
         return r
     }
