@@ -185,6 +185,7 @@ final class ScriptLibrary: ObservableObject {
         if let s = String(data: data, encoding: .utf8) { return s }
         var used: String.Encoding = .utf8
         if let s = try? String(contentsOf: url, usedEncoding: &used) { return s }
+        if let s = detectedText(data) { return s }
         let gb = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)))
         if let s = String(data: data, encoding: gb) { return s }
         return String(data: data, encoding: .isoLatin1)
