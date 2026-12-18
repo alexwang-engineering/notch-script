@@ -503,6 +503,8 @@ struct SettingsView: View {
                         }
                     }
                     Toggle("Show the prompter when a camera turns on", isOn: $model.cameraAutoShow)
+                    Toggle("Presenter clicker: Page Down / Page Up move a page", isOn: $model.clicker)
+                        .help("While the prompter is showing, Page Down and Page Up (what most presentation clickers send) move the script a page, even when another app is in front.")
                 }
                 Section {
                     Toggle("Hide the prompter from screen sharing", isOn: $model.ghost)
@@ -721,6 +723,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if on { self.camera.start() } else { self.camera.stop() }
         }.store(in: &bag)
         camera.onChange = { [weak self] on in self?.cameraChanged(on) }
+        model.$clicker.dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
+            if self?.model.shown == true { self?.registerReadingKeys() }
+        }.store(in: &bag)
         model.$captions.dropFirst().receive(on: RunLoop.main).sink { [weak self] on in
             guard let self else { return }
             if on && self.model.shown { self.captionEngine.start(locale: ScriptParser.speechLocale(for: self.model.script)) }
@@ -1051,6 +1056,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let c = ShortcutStore.shared.combo(a)
             return HotKeys.shared.register(key: c.key, modifiers: c.mods) { [weak self] in self?.run(a) }
         }
+        // presenter clickers send plain Page Down / Page Up; taken only while the prompter shows
+        if model.clicker {
+            readingKeys += [(kVK_PageDown, 1), (kVK_PageUp, -1)].map { key, direction in
+                HotKeys.shared.register(key: key, modifiers: 0) { [weak self] in self?.model.page(direction) }
+            }
+        }
     }
 
     private func cameraChanged(_ on: Bool) {
@@ -1307,6 +1318,12 @@ enum SelfTest {
         m.jumpSection(1); let l2 = line()
         m.jumpSection(-1); let l3 = line()
         r["sectionJumps"] = "\(l1),\(l2),\(l3)"
+        // a presenter clicker page: all but one of the lines shown, and back
+        m.script = String(repeating: "Words to read out loud on a line. ", count: 80)
+        m.rebuild(resetPosition: true)
+        m.page(1); let down = line()
+        m.page(-1); let up = line()
+        r["clickerPage"] = "\(down),\(up) of \(Int(m.visibleLines))"
         // memorise: roughly a quarter / half / three quarters of 400 words hidden
         var shares: [Int] = []
         for level in 1...3 {

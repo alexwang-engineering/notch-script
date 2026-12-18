@@ -217,6 +217,8 @@ final class Prompter: ObservableObject {
     @Published var targetMinutes: Double { didSet { d.set(targetMinutes, forKey: "targetMinutes") } }
     /// hide the prompter after this many seconds with nothing happening; 0 never
     @Published var autoHideSeconds: Double { didSet { d.set(autoHideSeconds, forKey: "autoHideSeconds") } }
+    /// presenter clickers: Page Down / Page Up move a page while the prompter is showing
+    @Published var clicker: Bool { didSet { d.set(clicker, forKey: "clicker") } }
     /// show the prompter when a camera turns on, hide it again when the camera turns off
     @Published var cameraAutoShow: Bool { didSet { d.set(cameraAutoShow, forKey: "cameraAutoShow") } }
     /// memorise practice: 0 off, 1–3 hide a quarter, half, three quarters of the words, 4 first letters only
@@ -241,7 +243,7 @@ final class Prompter: ObservableObject {
         persist = loadFromDisk
         d.register(defaults: ["fontSize": 24.0, "speed": 20.0, "sizePreset": 1, "voiceFollow": false, "ghost": true, "border": true, "fontStyle": 0, "glass": true, "widget": true,
                               "lineCount": 3, "textColor": 0, "rtl": false, "targetMinutes": 0.0, "autoHideSeconds": 0.0,
-                              "cameraAutoShow": false, "memorize": 0])
+                              "cameraAutoShow": false, "memorize": 0, "clicker": false])
         // the old three-size setting becomes the starting width
         d.register(defaults: ["widthPt": Double([380, 446, 560][min(max(d.integer(forKey: "sizePreset"), 0), 2)])])
         fontStyle = d.integer(forKey: "fontStyle")
@@ -260,6 +262,7 @@ final class Prompter: ObservableObject {
         targetMinutes = d.double(forKey: "targetMinutes")
         autoHideSeconds = d.double(forKey: "autoHideSeconds")
         cameraAutoShow = d.bool(forKey: "cameraAutoShow")
+        clicker = d.bool(forKey: "clicker")
         memorize = d.integer(forKey: "memorize")
         if loadFromDisk, let s = try? String(contentsOf: Self.scriptURL, encoding: .utf8) { script = s }
         didInit = true
@@ -425,6 +428,11 @@ final class Prompter: ObservableObject {
     private var glideTarget: CGFloat?
     var scrollDestination: CGFloat { glideTarget ?? scrollY }
     private var glideVelocity: Double = 0
+
+    /// A page for a presenter clicker: all but one of the lines shown, so the last line read stays in view.
+    func page(_ direction: Int) {
+        glide(by: CGFloat(direction) * max(visibleLines - 1, 1) * lineHeight)
+    }
 
     /// Move by a line or to a section with an eased glide instead of a jump.
     func glide(by points: CGFloat) {
