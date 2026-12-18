@@ -1060,8 +1060,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func show() {
-        model.elapsed = 0
-        model.elapsedSeconds = 0
+        model.beginShowing()
         relayout()
         if model.widget, let screen = targetScreen() { widgetPanel.place(on: screen, ghost: model.ghost && SelfTest.dir == nil && SelfTest.liveArgs == nil) }
         guard let panel else { return }
@@ -1318,6 +1317,18 @@ enum SelfTest {
         r["memorisePercent"] = shares.map(String.init).joined(separator: ",")
         // timer target
         m.targetMinutes = 3; r["targetSeconds"] = m.targetSeconds; m.targetMinutes = 0
+        // showing again mid-script keeps the talk timer; from the top it starts again
+        do {
+            m.script = String(repeating: "Words to read out loud. ", count: 60)
+            m.rebuild(resetPosition: true)
+            m.elapsed = 30; m.elapsedSeconds = 30
+            m.nudge(by: m.lineHeight * 3)
+            m.beginShowing(); let kept = m.elapsedSeconds
+            m.restart(); m.elapsed = 30; m.elapsedSeconds = 30
+            m.beginShowing(); let fromTop = m.elapsedSeconds
+            r["reshowKeepsTimer"] = kept == 30 && fromTop == 0
+            m.elapsed = 0; m.elapsedSeconds = 0
+        }
         // settings that change the layout
         m.widthPt = 520; m.lineCount = 4
         r["layout"] = "\(Int(m.bodyWidth))x\(Int(m.bodyHeight)) lines \(Int(m.visibleLines))"
