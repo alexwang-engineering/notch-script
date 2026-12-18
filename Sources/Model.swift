@@ -101,7 +101,8 @@ enum ScriptParser {
 
     static func units(_ tokens: [Token]) -> [MatchUnit] {
         var out: [MatchUnit] = []
-        for (i, t) in tokens.enumerated() { for k in keys(t.text) { out.append(MatchUnit(key: k, token: i)) } }
+        let notes = noteTokens(tokens)
+        for (i, t) in tokens.enumerated() where !notes.contains(i) { for k in keys(t.text) { out.append(MatchUnit(key: k, token: i)) } }
         return out
     }
 
