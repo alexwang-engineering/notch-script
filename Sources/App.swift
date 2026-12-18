@@ -1319,6 +1319,7 @@ enum SelfTest {
         // timer target
         m.targetMinutes = 3; r["targetSeconds"] = m.targetSeconds; m.targetMinutes = 0
         // settings that change the layout
+        r["importAlias"] = checkImportAlias()
         m.widthPt = 520; m.lineCount = 4
         r["layout"] = "\(Int(m.bodyWidth))x\(Int(m.bodyHeight)) lines \(Int(m.visibleLines))"
         m.widthPt = 446; m.lineCount = 3
