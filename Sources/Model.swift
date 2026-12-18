@@ -79,9 +79,10 @@ enum ScriptParser {
             || (0xAC00...0xD7AF).contains(u) || (0x20000...0x2A6DF).contains(u)
     }
 
-    /// Lower-cased, accent-free letters and digits only.
+    /// Lower-cased, accent-free letters and digits only. Compatibility forms count as the usual
+    /// character, so "⼤" (a radical that text copied from PDFs often holds) follows "大".
     static func keys(_ text: String) -> [String] {
-        let folded = text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+        let folded = text.precomposedStringWithCompatibilityMapping.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
         let kept = folded.filter { $0.isLetter || $0.isNumber }
         guard !kept.isEmpty else { return [] }
         if kept.contains(where: isCJK) {
