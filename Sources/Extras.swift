@@ -103,7 +103,7 @@ final class CaptionEngine: NSObject, SCStreamOutput, SCStreamDelegate {
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
             guard let display = content.displays.first else {
-                await MainActor.run { self.onNote?("No display was found to listen to.") }
+                await MainActor.run { self.onNote?("No display was found to listen to. Connect a display, then turn captions on again.") }
                 return
             }
             let cfg = SCStreamConfiguration()
