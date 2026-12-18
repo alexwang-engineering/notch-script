@@ -345,7 +345,7 @@ final class Prompter: ObservableObject {
                 }
             }
             map[i] = out.count
-            width += w + (t.spaceAfter ? spaceW : 0)
+            width += Self.widthBeforeNext(t, measured: w, attrs: attrs) + (t.spaceAfter ? spaceW : 0)
         }
         if start < tokens.count { out.append(ScriptLine(tokens: start..<tokens.count)) }
         lines = out

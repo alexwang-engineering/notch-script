@@ -1301,6 +1301,7 @@ enum SelfTest {
         // sections: three paragraphs separated by blank lines
         m.script = "One two three four.\n\nFive six seven eight.\n\nNine ten eleven twelve."
         m.rebuild(resetPosition: true)
+        r["cjkWidth"] = checkCJKWidth()
         r["sections"] = m.sectionStarts.count
         func line() -> Int { Int((m.scrollDestination / m.lineHeight).rounded()) }
         m.jumpSection(1); let l1 = line()
