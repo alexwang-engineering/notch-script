@@ -1323,6 +1323,7 @@ enum SelfTest {
         r["layout"] = "\(Int(m.bodyWidth))x\(Int(m.bodyHeight)) lines \(Int(m.visibleLines))"
         m.widthPt = 446; m.lineCount = 3
         r["radicalKeys"] = checkRadicalKeys()
+        r["numberKeys"] = ScriptParser.checkNumberKeys()
         // fonts all resolve
         r["fonts"] = (0...4).map { i -> String in m.fontStyle = i; return m.nsFont.fontName }.joined(separator: " | ")
         m.fontStyle = 0
