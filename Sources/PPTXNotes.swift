@@ -4,7 +4,12 @@ extension ScriptLibrary {
     /// The speaker notes of a PowerPoint file, one section per slide in slide order.
     /// Read any other way a .pptx became a script of zip bytes.
     static func pptxNotes(_ url: URL) -> String? {
-        func part(_ path: String) -> Data? { unzip(url, ["-p", url.path, path]) }
+        // One unzip of just the parts needed (no pictures), instead of a process per slide.
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("ns-pptx-read-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: dir) }
+        unzip(["-qq", "-o", url.path, "ppt/presentation.xml", "ppt/_rels/*", "ppt/slides/_rels/*", "ppt/notesSlides/*.xml", "-d", dir.path])
+        func part(_ path: String) -> Data? { try? Data(contentsOf: dir.appendingPathComponent(path)) }
         func targets(_ relsPath: String) -> [String: String] {
             guard let data = part(relsPath) else { return [:] }
             return XMLAttributes.collect(data, element: "Relationship", keys: ["Id", "Target"])
@@ -23,17 +28,16 @@ extension ScriptLibrary {
         return sections.isEmpty ? nil : sections.joined(separator: "\n\n")
     }
 
-    private static func unzip(_ file: URL, _ arguments: [String]) -> Data? {
+    /// Runs /usr/bin/unzip and waits. Its exit status is not checked: it is 11 when a deck has no
+    /// notes at all, which simply leaves nothing to read.
+    private static func unzip(_ arguments: [String]) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
         process.arguments = arguments
-        let pipe = Pipe()
-        process.standardOutput = pipe
+        process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
-        guard (try? process.run()) != nil else { return nil }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        guard (try? process.run()) != nil else { return }
         process.waitUntilExit()
-        return process.terminationStatus == 0 && !data.isEmpty ? data : nil
     }
 }
 
