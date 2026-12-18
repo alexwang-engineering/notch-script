@@ -517,7 +517,7 @@ final class Prompter: ObservableObject {
 
     /// Called with everything recognised so far in the current utterance.
     func heard(_ keys: [String]) {
-        guard !units.isEmpty else { return }
+        guard !units.isEmpty, !paused else { return }   // paused means paused, even when the voice is being followed
         let tail = Array(keys.suffix(5))
         guard let lastKey = tail.last else { return }
         let lo = max(0, unitPos - 3), hi = min(units.count - 1, unitPos + 30)
