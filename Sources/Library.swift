@@ -51,7 +51,8 @@ final class ScriptLibrary: ObservableObject {
     /// Shows a script's text file in the Finder, saved first; with no script, the scripts folder itself.
     func showInFinder(_ id: String? = nil) {
         flush()
-        NSWorkspace.shared.activateFileViewerSelecting([Self.finderTarget(id.map(url) ?? dir)])
+        guard let id else { NSWorkspace.shared.open(dir); return }   // the folder itself, opened
+        NSWorkspace.shared.activateFileViewerSelecting([Self.finderTarget(url(id))])
     }
 
     /// What the Finder selects: the file if it is there, otherwise the nearest folder that is.
