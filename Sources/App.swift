@@ -1338,6 +1338,24 @@ enum SelfTest {
         // camera and Apple Intelligence: just that they answer
         r["cameraInUse"] = CameraWatcher.cameraInUse()
         r["polishAvailable"] = Polisher.unavailableReason() ?? "yes"
+        // hide when idle: never while the text is still scrolling, but once it has stopped
+        do {
+            let was = (m.shown, m.paused, m.autoHideSeconds, m.onAutoHide, m.voiceState)
+            var hides = 0
+            m.script = String(repeating: "A line of words to read out loud. ", count: 120)
+            m.rebuild(resetPosition: true)
+            m.voiceState = .off; m.paused = false; m.shown = true; m.autoHideSeconds = 5
+            m.onAutoHide = { hides += 1 }
+            var t = CACurrentMediaTime()
+            m.markActivity()
+            for _ in 0..<600 { t += 1.0 / 60; m.tick(dt: 1.0 / 60, now: t) }   // 10 s of scrolling
+            let whileScrolling = hides
+            m.paused = true
+            for _ in 0..<480 { t += 1.0 / 60; m.tick(dt: 1.0 / 60, now: t) }   // 8 s paused
+            r["idleHideWhileScrolling"] = whileScrolling
+            r["idleHideAfterPause"] = hides
+            (m.shown, m.paused, m.autoHideSeconds, m.onAutoHide, m.voiceState) = was
+        }
         r["polishChunks"] = Polisher.chunks(String(repeating: "word ", count: 250) + "\n\n" + String(repeating: "more ", count: 250)).count
         return r
     }
