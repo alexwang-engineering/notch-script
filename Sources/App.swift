@@ -1299,6 +1299,7 @@ enum SelfTest {
     static func featureChecks(_ m: Prompter) -> [String: Any] {
         var r: [String: Any] = [:]
         // sections: three paragraphs separated by blank lines
+        r["safeMoves"] = ScriptLibrary.checkSafeMoves()
         m.script = "One two three four.\n\nFive six seven eight.\n\nNine ten eleven twelve."
         m.rebuild(resetPosition: true)
         r["sections"] = m.sectionStarts.count

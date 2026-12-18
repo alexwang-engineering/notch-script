@@ -112,18 +112,34 @@ final class ScriptLibrary: ObservableObject {
     func removeFolder(_ name: String) {
         flush()
         for d in docs where d.folder == name { move(d.id, to: "") }
-        try? FileManager.default.removeItem(at: dir.appendingPathComponent(name, isDirectory: true))
+        // Anything still inside (a script that could not be moved, or files that are not scripts)
+        // goes to the Trash with the folder, where it can be got back, instead of being deleted.
+        let folder = dir.appendingPathComponent(name, isDirectory: true)
+        if ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter({ $0 != ".DS_Store" }).isEmpty {
+            try? FileManager.default.removeItem(at: folder)
+        } else {
+            try? FileManager.default.trashItem(at: folder, resultingItemURL: nil)
+        }
         reload()
     }
 
     func move(_ id: String, to folder: String) {
         flush()
         let base = (id as NSString).lastPathComponent
-        let newID = folder.isEmpty ? base : folder + "/" + base
-        guard newID != id else { return }
-        try? FileManager.default.moveItem(at: url(id), to: url(newID))
+        guard (folder.isEmpty ? base : folder + "/" + base) != id else { return }
+        // A script of the same name may already be there (copied in from Finder): never replace it.
+        let newID = Self.freeID(base, in: folder) { FileManager.default.fileExists(atPath: url($0).path) }
+        guard (try? FileManager.default.moveItem(at: url(id), to: url(newID))) != nil else { reload(); return }
         if selected == id { selected = newID; UserDefaults.standard.set(newID, forKey: "selectedScript") }
         reload()
+    }
+
+    /// "Intro", or "Intro 2", "Intro 3"… when the name is taken in that folder.
+    static func freeID(_ base: String, in folder: String, taken: (String) -> Bool) -> String {
+        let prefix = folder.isEmpty ? "" : folder + "/"
+        var candidate = prefix + base, n = 2
+        while taken(candidate) { candidate = prefix + base + " \(n)"; n += 1 }
+        return candidate
     }
 
     // MARK: import
