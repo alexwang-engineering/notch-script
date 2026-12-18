@@ -1329,6 +1329,7 @@ enum SelfTest {
             let was = (m.shown, m.paused, m.startDelay, m.voiceState, m.elapsed)
             m.script = String(repeating: "Words to read out loud on a line. ", count: 80)
             m.rebuild(resetPosition: true)
+            m.restart()   // no glide left over from the checks above
             m.voiceState = .off; m.paused = false; m.shown = true; m.startDelay = 3; m.elapsed = 0
             var t = CACurrentMediaTime()
             for _ in 0..<120 { t += 1.0 / 60; m.tick(dt: 1.0 / 60, now: t) }   // 2 s
