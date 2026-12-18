@@ -1343,6 +1343,16 @@ enum SelfTest {
             guard let data = "你好世界, hello".data(using: enc), (try? data.write(to: f)) != nil else { return false }
             return ScriptLibrary.readText(f) == "你好世界, hello"
         }.allSatisfy { $0 }
+        // a script file put in the library folder in GBK opens with its words, not empty
+        let chosen = UserDefaults.standard.string(forKey: "selectedScript")
+        let libDir = FileManager.default.temporaryDirectory.appendingPathComponent("ns-gbk-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: libDir, withIntermediateDirectories: true)
+        try? "你好世界\n\n第二段".data(using: gbk)?.write(to: libDir.appendingPathComponent("gbk.txt"))
+        let gbkModel = Prompter(loadFromDisk: false)
+        let gbkLib = ScriptLibrary(model: gbkModel, directory: libDir)
+        r["libraryEncodings"] = gbkLib.docs.first?.title == "你好世界" && gbkModel.script == "你好世界\n\n第二段"
+        try? FileManager.default.removeItem(at: libDir)
+        UserDefaults.standard.set(chosen, forKey: "selectedScript")
         // a bigger font keeps the reader on the same words
         let savedSize = m.fontSize
         m.script = (1...60).map { "Paragraph \($0) has a few words in it." }.joined(separator: "\n\n")

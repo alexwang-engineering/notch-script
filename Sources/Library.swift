@@ -76,7 +76,7 @@ final class ScriptLibrary: ObservableObject {
         }
         folders = dirs.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         docs = found.filter { $0.0.pathExtension == "txt" }.map { f, folder in
-            let text = (try? String(contentsOf: f, encoding: .utf8)) ?? ""
+            let text = Self.decode(f) ?? ""
             let date = (try? f.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
             let base = f.deletingPathExtension().lastPathComponent
             return ScriptDoc(id: folder.isEmpty ? base : folder + "/" + base, folder: folder,
@@ -236,7 +236,7 @@ final class ScriptLibrary: ObservableObject {
 
     func duplicate(_ id: String) {
         flush()
-        let text = (try? String(contentsOf: url(id), encoding: .utf8)) ?? ""
+        let text = Self.decode(url(id)) ?? ""
         select(create(text: text, in: docs.first { $0.id == id }?.folder ?? ""))
     }
 
@@ -246,7 +246,7 @@ final class ScriptLibrary: ObservableObject {
         selected = id
         UserDefaults.standard.set(id, forKey: "selectedScript")
         loading = true
-        model.script = (try? String(contentsOf: url(id), encoding: .utf8)) ?? ""
+        model.script = Self.decode(url(id)) ?? ""   // not only UTF-8, or an edit would save over it as empty
         model.restart()
         loading = false
     }
