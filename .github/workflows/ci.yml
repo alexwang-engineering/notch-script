@@ -53,7 +53,11 @@ jobs:
           if c.get("sections") != 3: problems.append("sections should be 3")
           if c.get("importDocx") is not True: problems.append("Word import")
           if c.get("polishChunks", 0) < 2: problems.append("polish chunking")
-          if r.get("voiceTokenReached") != r.get("voiceTokenExpected"): problems.append("voice follow did not reach the spoken word")
+          if r.get("voiceTokenExpected") is None or r.get("voiceTokenReached") != r.get("voiceTokenExpected"): problems.append("voice follow did not reach the spoken word")
+          # every yes/no check should pass; only "is a camera in use" depends on the machine
+          failed = sorted(k for k, v in c.items() if v is False and k != "cameraInUse")
+          # a warning for now, not a failure: some of these may behave differently on GitHub's machines
+          if failed: print("::warning::self-test checks false: " + ", ".join(failed))
           if r.get("restartReopened") is not True: problems.append("restart did not reopen")
           if r.get("panelVisibleAfterHide") is not False: problems.append("panel still visible after hide")
           if r.get("lines", 0) < 3: problems.append("script laid out into too few lines")
