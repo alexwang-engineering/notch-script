@@ -525,6 +525,7 @@ struct TopBar: View {
     private var pillText: String {
         if case .denied = model.voiceState { return "Mic off" }
         if model.paused { return "Paused" }
+        if model.countingIn { return "Starts in \(max(Int(model.startDelay) - model.elapsedSeconds, 1))" }
         if model.captions { return "Captions" }
         if model.targetMinutes > 0 {
             // counting down to the target, then counting up past it

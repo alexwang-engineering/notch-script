@@ -186,6 +186,10 @@ final class Prompter: ObservableObject {
     /// Rough speaking time of the whole script, at a common presentation pace of 150 words a minute.
     /// how far through the script the reading line is, 0…1
     var progress: Double { maxScroll > 0 ? Double(min(max(scrollY / maxScroll, 0), 1)) : 0 }
+    /// The count-in before scrolling: only at a fixed speed, only from the top.
+    /// Only while the script scrolls on its own: Follow My Voice off, or on but starting or refused
+    /// (then it scrolls at the set speed). Following the words or the speaking pace needs no count-in.
+    var countingIn: Bool { voiceState != .following && voiceState != .pace && startDelay > 0 && scrollY == 0 && glideTarget == nil && elapsed < startDelay }
     var estimatedSeconds: Int { Int((Double(tokens.count) / 150 * 60).rounded()) }
     private var unitPos = 0
     private var lastSpoke: TimeInterval = 0
@@ -221,6 +225,8 @@ final class Prompter: ObservableObject {
     @Published var cameraAutoShow: Bool { didSet { d.set(cameraAutoShow, forKey: "cameraAutoShow") } }
     /// memorise practice: 0 off, 1–3 hide a quarter, half, three quarters of the words, 4 first letters only
     @Published var memorize: Int { didSet { d.set(memorize, forKey: "memorize") } }
+    /// seconds to wait before fixed-speed scrolling starts from the top, to settle in; 0 off
+    @Published var startDelay: Double { didSet { d.set(startDelay, forKey: "startDelay") } }
 
     // live captions of what the Mac is playing (the other people in a call)
     @Published var captions = false
@@ -243,6 +249,7 @@ final class Prompter: ObservableObject {
                               "lineCount": 3, "textColor": 0, "rtl": false, "targetMinutes": 0.0, "autoHideSeconds": 0.0,
                               "cameraAutoShow": false, "memorize": 0])
         // the old three-size setting becomes the starting width
+        d.register(defaults: ["startDelay": 0.0])
         d.register(defaults: ["widthPt": Double([380, 446, 560][min(max(d.integer(forKey: "sizePreset"), 0), 2)])])
         fontStyle = d.integer(forKey: "fontStyle")
         fontSize = CGFloat(d.double(forKey: "fontSize"))
@@ -261,6 +268,7 @@ final class Prompter: ObservableObject {
         autoHideSeconds = d.double(forKey: "autoHideSeconds")
         cameraAutoShow = d.bool(forKey: "cameraAutoShow")
         memorize = d.integer(forKey: "memorize")
+        startDelay = d.double(forKey: "startDelay")
         if loadFromDisk, let s = try? String(contentsOf: Self.scriptURL, encoding: .utf8) { script = s }
         didInit = true
         rebuild(resetPosition: true)
@@ -459,7 +467,7 @@ final class Prompter: ObservableObject {
             elapsed += dt
             let sec = Int(elapsed)
             if sec != elapsedSeconds { elapsedSeconds = sec }
-            if rawLevel > 0.12 || hovering { lastActivity = now }
+            if rawLevel > 0.12 || hovering || countingIn { lastActivity = now }   // counting in is not idle
             if autoHideSeconds > 0 && now - lastActivity > autoHideSeconds {
                 lastActivity = now
                 onAutoHide?()
@@ -503,7 +511,7 @@ final class Prompter: ObservableObject {
             if voiceState == .pace {
                 if rawLevel > 0.10 { lastSpoke = now }
                 if now - lastSpoke < 0.45 && !paused { wanted = speed }
-            } else if !paused && !hovering {
+            } else if !paused && !hovering && !countingIn {
                 wanted = speed
             }
             velocity += (wanted - velocity) * (1 - exp(-dt / 0.14))
