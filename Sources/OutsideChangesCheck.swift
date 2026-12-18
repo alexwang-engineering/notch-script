@@ -22,6 +22,26 @@ extension ScriptLibrary {
         model.script += " and more"
         lib.flush()
         let movedOn = lib.selected != "Opening" && !fm.fileExists(atPath: folder.appendingPathComponent("Opening.txt").path)
-        return listed && movedOn
+        return listed && movedOn && checkOutsideEdit(lib, model, folder)
+    }
+
+    /// The open script edited in another app is taken over; words that are only on screen are kept.
+    private static func checkOutsideEdit(_ lib: ScriptLibrary, _ model: Prompter, _ folder: URL) -> Bool {
+        func post(_ name: Notification.Name) { NotificationCenter.default.post(name: name, object: NSApp) }
+        let file = folder.appendingPathComponent("Closing.txt")
+        func onDisk() -> String? { try? String(contentsOf: file, encoding: .utf8) }
+        lib.select("Closing")
+        post(NSApplication.didResignActiveNotification)
+        try? "Edited elsewhere".write(to: file, atomically: true, encoding: .utf8)
+        post(NSApplication.didBecomeActiveNotification)
+        model.script += ", then here"
+        lib.flush()
+        let taken = onDisk() == "Edited elsewhere, then here"
+        // changed in both places: what is on screen stays
+        post(NSApplication.didResignActiveNotification)
+        try? "Edited elsewhere again".write(to: file, atomically: true, encoding: .utf8)
+        model.script = "Dictated meanwhile"
+        post(NSApplication.didBecomeActiveNotification)
+        return taken && model.script == "Dictated meanwhile"
     }
 }
