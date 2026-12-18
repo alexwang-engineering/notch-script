@@ -1351,6 +1351,7 @@ enum SelfTest {
         let wordBefore = m.lines[30].tokens.lowerBound
         m.fontSize = 40
         r["fontChangeKeepsPlace"] = m.lineOfToken[wordBefore] == Int((m.scrollY / m.lineHeight).rounded())
+        r["folderRenameClash"] = ScriptLibrary.checkFolderRenameClash()
         m.fontSize = savedSize
         // Markdown: marks are dropped, a rule still splits sections, "a - b" and 2*3*4 survive
         r["importMarkdown"] = ScriptLibrary.plainMarkdown("# Title ##\n\nSome **bold** and *soft* words, see [the notes](http://x.y).\n\n---\n\n- one\n2. two\n> said\n\nSo a - b, 2*3*4 and `code`.")

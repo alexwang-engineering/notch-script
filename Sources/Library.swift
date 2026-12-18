@@ -101,9 +101,12 @@ final class ScriptLibrary: ObservableObject {
         guard let old = renaming else { return }
         renaming = nil
         let new = renameText.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
-        guard !new.isEmpty, new != old, !folders.contains(new) else { return }
+        // The disk treats "Work" and "work" as one name, so any other folder of the same name blocks it.
+        guard !new.isEmpty, new != old, !folders.contains(where: { $0 != old && $0.compare(new, options: [.caseInsensitive]) == .orderedSame }) else { return }
         flush()
-        try? FileManager.default.moveItem(at: dir.appendingPathComponent(old, isDirectory: true), to: dir.appendingPathComponent(new, isDirectory: true))
+        guard (try? FileManager.default.moveItem(at: dir.appendingPathComponent(old, isDirectory: true), to: dir.appendingPathComponent(new, isDirectory: true))) != nil else {
+            reload(); return   // not renamed: keep editing the script that is on screen, where it is
+        }
         if let sel = selected, sel.hasPrefix(old + "/") {
             selected = new + "/" + sel.dropFirst(old.count + 1)
             UserDefaults.standard.set(selected, forKey: "selectedScript")
