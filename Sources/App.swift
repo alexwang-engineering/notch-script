@@ -1324,6 +1324,7 @@ enum SelfTest {
         // settings that change the layout
         m.widthPt = 520; m.lineCount = 4
         r["layout"] = "\(Int(m.bodyWidth))x\(Int(m.bodyHeight)) lines \(Int(m.visibleLines))"
+        r["countInNotIdle"] = m.checkCountInNotIdle()
         // count-in: nothing moves for the first 3 seconds from the top, then the scroll starts
         do {
             let was = (m.shown, m.paused, m.startDelay, m.voiceState, m.elapsed)

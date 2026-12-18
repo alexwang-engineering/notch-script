@@ -465,7 +465,7 @@ final class Prompter: ObservableObject {
             elapsed += dt
             let sec = Int(elapsed)
             if sec != elapsedSeconds { elapsedSeconds = sec }
-            if rawLevel > 0.12 || hovering { lastActivity = now }
+            if rawLevel > 0.12 || hovering || countingIn { lastActivity = now }   // counting in is not idle
             if autoHideSeconds > 0 && now - lastActivity > autoHideSeconds {
                 lastActivity = now
                 onAutoHide?()
