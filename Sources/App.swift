@@ -617,6 +617,16 @@ final class EditorController: NSObject {
         }
     }
 
+    /// Edit › Find: the find bar over the script, for Find…, Find Next, Find Previous and Use Selection.
+    func find(_ sender: NSMenuItem) {
+        show()
+        guard let w = window, let tv = Self.textView(in: w.contentView) else { NSSound.beep(); return }
+        tv.usesFindBar = true
+        tv.isIncrementalSearchingEnabled = true
+        if w.firstResponder !== tv { w.makeFirstResponder(tv) }
+        tv.performFindPanelAction(sender)
+    }
+
     private static func textView(in view: NSView?) -> NSTextView? {
         guard let view else { return nil }
         if let tv = view as? NSTextView, tv.isEditable { return tv }
@@ -833,6 +843,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let dict = edit.addItem(withTitle: "Dictate", action: #selector(dictateAction), keyEquivalent: "d")
         dict.keyEquivalentModifierMask = [.command, .shift]
         dict.target = self
+        let find = NSMenu(title: "Find")
+        for (title, key, mods, action) in [("Find…", "f", NSEvent.ModifierFlags.command, NSFindPanelAction.showFindPanel),
+                                           ("Find Next", "g", .command, .next),
+                                           ("Find Previous", "g", [.command, .shift], .previous),
+                                           ("Use Selection for Find", "e", .command, .setFindString)] {
+            let item = find.addItem(withTitle: title, action: #selector(findAction(_:)), keyEquivalent: key)
+            item.keyEquivalentModifierMask = mods
+            item.tag = Int(action.rawValue)
+            item.target = self
+        }
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Find", action: nil, keyEquivalent: "").submenu = find
 
         let scriptMenu = submenu("Script")
         let polish = scriptMenu.addItem(withTitle: "Polish with Apple Intelligence…", action: #selector(polishAction), keyEquivalent: "p")
@@ -917,6 +939,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func importAction() { editor.show(); library.importWithPanel() }
     @objc private func dictateAction() { editor.dictate() }
     @objc private func polishAction() { editor.showPolish() }
+    @objc private func findAction(_ sender: NSMenuItem) { editor.find(sender) }
 
     /// The menu's key equivalent for a shortcut, so menus show what the person chose.
     static func menuKey(_ c: KeyCombo) -> (String, NSEvent.ModifierFlags) {
