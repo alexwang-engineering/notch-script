@@ -48,6 +48,20 @@ final class ScriptLibrary: ObservableObject {
 
     private func url(_ id: String) -> URL { dir.appendingPathComponent(id + ".txt") }
 
+    /// Shows a script's text file in the Finder, saved first; with no script, the scripts folder itself.
+    func showInFinder(_ id: String? = nil) {
+        flush()
+        guard let id else { NSWorkspace.shared.open(dir); return }   // the folder itself, opened
+        NSWorkspace.shared.activateFileViewerSelecting([Self.finderTarget(url(id))])
+    }
+
+    /// What the Finder selects: the file if it is there, otherwise the nearest folder that is.
+    static func finderTarget(_ wanted: URL) -> URL {
+        var u = wanted
+        while !FileManager.default.fileExists(atPath: u.path) && u.pathComponents.count > 1 { u = u.deletingLastPathComponent() }
+        return u
+    }
+
     static func title(of text: String) -> String {
         let line = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } ?? ""
         guard !line.isEmpty else { return "Untitled script" }

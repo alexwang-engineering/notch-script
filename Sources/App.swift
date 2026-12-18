@@ -215,6 +215,8 @@ struct MainView: View {
                 Menu {
                     Button("New Folder") { library.newFolder() }
                     Button("Import Files…") { library.importWithPanel() }
+                    Divider()
+                    Button("Show Scripts Folder in Finder") { library.showInFinder() }
                 } label: { Image(systemName: "ellipsis") }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
@@ -238,6 +240,7 @@ struct MainView: View {
         .tag(doc.id)
         .contextMenu {
             Button("Duplicate") { library.duplicate(doc.id) }
+            Button("Show in Finder") { library.showInFinder(doc.id) }
             Menu("Move To") {
                 Button("Scripts") { library.move(doc.id, to: "") }.disabled(doc.folder.isEmpty)
                 ForEach(library.folders, id: \.self) { f in
@@ -1337,6 +1340,9 @@ enum SelfTest {
         r["shortcutDisplay"] = ShortcutAction.allCases.map { ShortcutStore.shared.combo($0).display }.joined(separator: " ")
         // camera and Apple Intelligence: just that they answer
         r["cameraInUse"] = CameraWatcher.cameraInUse()
+        // Show in Finder picks the file, or the nearest folder that is still there
+        let here = FileManager.default.temporaryDirectory
+        r["finderTarget"] = ScriptLibrary.finderTarget(here.appendingPathComponent("gone-\(UUID().uuidString)/x.txt")).standardizedFileURL == here.standardizedFileURL
         r["polishAvailable"] = Polisher.unavailableReason() ?? "yes"
         r["polishChunks"] = Polisher.chunks(String(repeating: "word ", count: 250) + "\n\n" + String(repeating: "more ", count: 250)).count
         return r
