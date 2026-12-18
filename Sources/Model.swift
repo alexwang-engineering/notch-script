@@ -187,6 +187,10 @@ final class Prompter: ObservableObject {
     /// how far through the script the reading line is, 0…1
     var progress: Double { maxScroll > 0 ? Double(min(max(scrollY / maxScroll, 0), 1)) : 0 }
     var estimatedSeconds: Int { Int((Double(tokens.count) / 150 * 60).rounded()) }
+    /// At a fixed speed the script takes as long as the scroll does, which can be far from the
+    /// spoken estimate: the whole script, and what is left from where the reading line is now.
+    var scrollSeconds: Int { speed > 0 ? Int((Double(maxScroll) / speed).rounded()) : 0 }
+    var scrollSecondsLeft: Int { speed > 0 ? Int((Double(max(maxScroll - scrollY, 0)) / speed).rounded()) : 0 }
     private var unitPos = 0
     private var lastSpoke: TimeInterval = 0
     private var velocity: Double = 0         // points per second, eased so starts and stops are never abrupt
