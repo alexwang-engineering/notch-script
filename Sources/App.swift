@@ -1300,6 +1300,7 @@ enum SelfTest {
         var r: [String: Any] = [:]
         // sections: three paragraphs separated by blank lines
         m.script = "One two three four.\n\nFive six seven eight.\n\nNine ten eleven twelve."
+        r["pauseHoldsVoice"] = Prompter.checkPauseHoldsVoice()
         m.rebuild(resetPosition: true)
         r["sections"] = m.sectionStarts.count
         func line() -> Int { Int((m.scrollDestination / m.lineHeight).rounded()) }
