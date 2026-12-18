@@ -7,9 +7,10 @@ extension ScriptLibrary {
     static func detectedText(_ data: Data) -> String? {
         let gb18030 = CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue))
         let big5 = CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.big5.rawValue))
+        let eucKR = CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.EUC_KR.rawValue))   // Korean
         var text: NSString?
         var lossy = ObjCBool(false)
-        let found = NSString.stringEncoding(for: data, encodingOptions: [.suggestedEncodingsKey: [gb18030, big5], .allowLossyKey: false],
+        let found = NSString.stringEncoding(for: data, encodingOptions: [.suggestedEncodingsKey: [gb18030, big5, eucKR], .allowLossyKey: false],
                                             convertedString: &text, usedLossyConversion: &lossy)
         guard found != 0, !lossy.boolValue else { return nil }
         return text as String?
@@ -17,7 +18,7 @@ extension ScriptLibrary {
 }
 
 extension SelfTest {
-    /// The same script saved as Big5, Shift JIS, GB18030 and Windows-1252 imports as the same words.
+    /// The same script saved as Big5, Shift JIS, GB18030, Windows-1252 and EUC-KR imports as the same words.
     static func checkTextEncodings() -> Bool {
         func enc(_ cf: CFStringEncodings) -> String.Encoding {
             String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(cf.rawValue)))
@@ -27,6 +28,7 @@ extension SelfTest {
             ("今日はとても良い天気ですね。\n\nカメラの前で話すのは難しい。", .shiftJIS),
             ("我们今天要聊的是一个非常有意思的话题。", enc(.GB_18030_2000)),
             ("Café crème, déjà vu à Noël.", .windowsCP1252),
+            ("안녕하세요. 오늘은 카메라 앞에서 말하는 법을 이야기하겠습니다.", enc(.EUC_KR)),
         ]
         return samples.allSatisfy { text, encoding in
             let f = FileManager.default.temporaryDirectory.appendingPathComponent("ns-enc-\(UUID().uuidString).txt")
