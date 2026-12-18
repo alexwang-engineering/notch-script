@@ -523,6 +523,7 @@ struct TopBar: View {
     }
 
     private var pillText: String {
+        if let flash = model.flash { return flash }
         if case .denied = model.voiceState { return "Mic off" }
         if model.paused { return "Paused" }
         if model.captions { return "Captions" }
