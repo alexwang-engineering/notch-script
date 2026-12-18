@@ -305,6 +305,14 @@ struct MainView: View {
             }
             Section("Scrolling") {
                 Toggle("Follow my voice", isOn: $model.voiceFollow)
+                if model.voiceFollow, let problem = model.voiceProblem {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label(problem, systemImage: "mic.slash").font(.caption).foregroundStyle(.secondary)
+                        if let settings = Prompter.privacySettings(for: problem) {
+                            Button("Open Privacy Settings") { NSWorkspace.shared.open(settings) }.controlSize(.small)
+                        }
+                    }
+                }
                 LabeledContent("Speed") {
                     Slider(value: $model.speed, in: 3...90) {
                         Text("Speed")
@@ -1324,6 +1332,22 @@ enum SelfTest {
         m.widthPt = 446; m.lineCount = 3
         // fonts all resolve
         r["fonts"] = (0...4).map { i -> String in m.fontStyle = i; return m.nsFont.fontName }.joined(separator: " | ")
+        // a microphone problem is kept for the window after the prompter closes, and cleared once listening works
+        let voiceBefore = m.voiceState
+        let why = "Microphone access is off. Turn it on in System Settings › Privacy & Security › Microphone."
+        m.voiceState = .denied(why); m.voiceState = .off
+        let kept = m.voiceProblem == why
+        m.voiceState = .denied(why)
+        let followBefore = m.voiceFollow
+        m.voiceFollow.toggle(); m.voiceFollow = followBefore
+        let clearedByToggle = m.voiceProblem == nil
+        m.voiceState = .denied(why)
+        m.voiceState = .following
+        r["voiceProblem"] = kept && clearedByToggle && m.voiceProblem == nil && Prompter.privacySettings(for: why) != nil
+            && Prompter.privacySettings(for: "No microphone was found.") == nil
+            && Prompter.privacySettings(for: Prompter.speechOff)?.absoluteString.hasSuffix("Privacy_SpeechRecognition") == true
+            && Prompter.speechTurnedOff(.denied) && Prompter.speechTurnedOff(.restricted) && !Prompter.speechTurnedOff(.authorized) && !Prompter.speechTurnedOff(.notDetermined)
+        m.voiceState = voiceBefore
         m.fontStyle = 0
         // import: write a Word file with AppKit, read it back through the importer
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("ns-import-\(UUID().uuidString).docx")

@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import NaturalLanguage
+import Speech
 
 /// One displayed word (with the punctuation that belongs to it).
 struct Token {
@@ -176,7 +177,7 @@ final class Prompter: ObservableObject {
     @Published var hovering = false
     var level: CGFloat = 0 { didSet { if live.level != level { live.level = level } } }   // eased every frame from rawLevel
     var rawLevel: CGFloat = 0
-    @Published var voiceState: VoiceState = .off
+    @Published var voiceState: VoiceState = .off { didSet { noteVoiceProblem() } }
     var phase: Double = 0 { didSet { live.phase = phase } }
     var elapsed: Double = 0                       // seconds the prompter has been open
     @Published var elapsedSeconds = 0
@@ -198,7 +199,7 @@ final class Prompter: ObservableObject {
     /// the three quick sizes in the menu; picking one sets the width
     @Published var sizePreset: Int { didSet { d.set(sizePreset, forKey: "sizePreset"); if didInit { widthPt = Double([380, 446, 560][min(max(sizePreset, 0), 2)]) } } }
     private var didInit = false
-    @Published var voiceFollow: Bool { didSet { d.set(voiceFollow, forKey: "voiceFollow") } }
+    @Published var voiceFollow: Bool { didSet { d.set(voiceFollow, forKey: "voiceFollow"); voiceProblem = nil } }   // turning it off or on again starts afresh
     @Published var ghost: Bool { didSet { d.set(ghost, forKey: "ghost") } }
     @Published var border: Bool { didSet { d.set(border, forKey: "border") } }
     /// the open prompter settles into Liquid Glass instead of solid black
@@ -273,6 +274,30 @@ final class Prompter: ObservableObject {
     }
 
     var persist = true
+
+    /// Why Follow My Voice could not start, kept after the prompter closes so the window can say it.
+    @Published private(set) var voiceProblem: String?
+
+    private func noteVoiceProblem() {
+        switch voiceState {
+        case .denied(let why): if voiceProblem != why { voiceProblem = why }
+        case .pace where Self.speechTurnedOff(SFSpeechRecognizer.authorizationStatus()):
+            if voiceProblem != Self.speechOff { voiceProblem = Self.speechOff }
+        case .following, .pace: if voiceProblem != nil { voiceProblem = nil }
+        default: break
+        }
+    }
+
+    /// The Privacy pane to send someone to, when the problem is a permission they can turn on.
+    static func privacySettings(for problem: String) -> URL? {
+        let pane = problem.contains("Microphone access") ? "Privacy_Microphone"
+            : problem == speechOff ? "Privacy_SpeechRecognition" : nil
+        return pane.flatMap { URL(string: "x-apple.systempreferences:com.apple.preference.security?\($0)") }
+    }
+
+    /// With the microphone on but Speech Recognition refused, the prompter only keeps pace with your voice.
+    static let speechOff = "Speech Recognition is off, so the prompter scrolls while you speak instead of following your words. Turn it on in System Settings › Privacy & Security › Speech Recognition."
+    static func speechTurnedOff(_ status: SFSpeechRecognizerAuthorizationStatus) -> Bool { status == .denied || status == .restricted }
 
     private func saveScript() {
         guard persist else { return }
