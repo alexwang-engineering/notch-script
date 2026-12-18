@@ -1306,6 +1306,7 @@ enum SelfTest {
         m.jumpSection(1); let l1 = line()
         m.jumpSection(1); let l2 = line()
         m.jumpSection(-1); let l3 = line()
+        r["ideographicSpace"] = checkIdeographicSpace()
         r["sectionJumps"] = "\(l1),\(l2),\(l3)"
         // memorise: roughly a quarter / half / three quarters of 400 words hidden
         var shares: [Int] = []

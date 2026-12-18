@@ -33,7 +33,7 @@ enum ScriptParser {
     static func tokens(_ s: String) -> [Token] {
         var words: [Range<String.Index>] = []
         s.enumerateSubstrings(in: s.startIndex..<s.endIndex, options: [.byWords, .substringNotRequired]) { _, r, _, _ in
-            words.append(r)
+            if !s[r].allSatisfy(\.isWhitespace) { words.append(r) }   // an ideographic space (U+3000) is not a word
         }
         guard !words.isEmpty else { return [] }
         var out: [Token] = []
