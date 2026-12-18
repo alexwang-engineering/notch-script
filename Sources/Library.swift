@@ -22,6 +22,8 @@ final class ScriptLibrary: ObservableObject {
     @Published private(set) var folders: [String] = []
     @Published var renaming: String?                   // folder being renamed
     @Published var renameText = ""
+    @Published var saveProblem: String?                // saving fails: said once ("" once seen), nil when it works again
+    private var unsaved: (id: String, problem: String)?  // the open script's last save failed
 
     private let dir: URL
     private let model: Prompter
@@ -153,6 +155,7 @@ final class ScriptLibrary: ObservableObject {
     @discardableResult
     func importFiles(_ urls: [URL], into folder: String = "") -> Int {
         flush()
+        guard !keepsUnsaved() else { return 0 }
         var last: String?
         for u in urls {
             let access = u.startAccessingSecurityScopedResource()
@@ -181,19 +184,21 @@ final class ScriptLibrary: ObservableObject {
     @discardableResult
     func create(text: String = "", in folder: String = "") -> String {
         let id = folder.isEmpty ? UUID().uuidString : folder + "/" + UUID().uuidString
-        try? text.write(to: url(id), atomically: true, encoding: .utf8)
+        if let problem = Self.save(text, to: url(id)) { saveProblem = problem }   // a new, imported or copied script
         reload()
         return id
     }
 
     func newScript(in folder: String = "") {
         flush()
+        guard !keepsUnsaved() else { return }
         select(create(in: folder))
     }
 
     var selectedFolder: String { docs.first { $0.id == selected }?.folder ?? "" }
 
     func duplicate(_ id: String) {
+        guard !keepsUnsaved() else { return }   // it saves any pending edit first
         flush()
         let text = (try? String(contentsOf: url(id), encoding: .utf8)) ?? ""
         select(create(text: text, in: docs.first { $0.id == id }?.folder ?? ""))
@@ -202,6 +207,7 @@ final class ScriptLibrary: ObservableObject {
     func select(_ id: String) {
         guard id != selected || model.script.isEmpty else { return }
         flush()
+        guard !keepsUnsaved() else { return }
         selected = id
         UserDefaults.standard.set(id, forKey: "selectedScript")
         loading = true
@@ -230,11 +236,35 @@ final class ScriptLibrary: ObservableObject {
         saveWork?.cancel()
         let target = url(id)
         let w = DispatchWorkItem { [weak self] in
-            try? text.write(to: target, atomically: true, encoding: .utf8)
-            if let self, let i = self.docs.firstIndex(where: { $0.id == id }) { self.docs[i].modified = Date() }
+            let problem = Self.save(text, to: target)
+            guard let self else { return }
+            self.unsaved = problem.map { (id, $0) }
+            if problem == nil { self.saveProblem = nil } else if self.saveProblem == nil { self.saveProblem = problem }
+            if problem == nil, let i = self.docs.firstIndex(where: { $0.id == id }) { self.docs[i].modified = Date() }
         }
         saveWork = w
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: w)
+    }
+
+    /// True when the open script's words exist only on screen, so it must stay open: switching would throw
+    /// them away. Saving is tried once more first; the warning comes back when it still fails.
+    private func keepsUnsaved() -> Bool {
+        flush()
+        guard let u = unsaved, u.id == selected, FileManager.default.fileExists(atPath: url(u.id).path) else { return false }
+        if Self.save(model.script, to: url(u.id)) == nil { unsaved = nil; saveProblem = nil; return false }
+        if (try? String(contentsOf: url(u.id), encoding: .utf8)) == model.script { unsaved = nil; return false }   // nothing to lose
+        saveProblem = u.problem
+        return true
+    }
+
+    /// Writes a script; nil when it worked, otherwise what went wrong, in words.
+    static func save(_ text: String, to url: URL) -> String? {
+        do {
+            try text.write(to: url, atomically: true, encoding: .utf8)
+            return nil
+        } catch {
+            return (error as NSError).localizedFailureReason ?? error.localizedDescription
+        }
     }
 
     /// Writes any pending edit now (before switching scripts or quitting).
