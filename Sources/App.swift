@@ -819,6 +819,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         file.addItem(.separator())
         let importItem = file.addItem(withTitle: "Import…", action: #selector(importAction), keyEquivalent: "o")
         importItem.target = self
+        file.addItem(.separator())
+        // the sidebar's right-click actions, reachable from the keyboard and VoiceOver too
+        file.addItem(withTitle: "Duplicate Script", action: #selector(duplicateAction), keyEquivalent: "").target = self
+        file.addItem(withTitle: "Move Script to Trash…", action: #selector(trashAction), keyEquivalent: "").target = self
 
         let edit = submenu("Edit")
         edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
@@ -915,6 +919,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func memorizeAction(_ sender: NSMenuItem) { model.memorize = sender.tag }
     @objc private func newFolderAction() { library.newFolder(); editor.show() }
     @objc private func importAction() { editor.show(); library.importWithPanel() }
+    @objc private func duplicateAction() { if let id = library.selected { library.duplicate(id); editor.show() } }
+    @objc private func trashAction() {   // asks first, as the sidebar's Move to Trash does
+        guard let doc = library.docs.first(where: { $0.id == library.selected }) else { return }
+        editor.show(); library.pendingDelete = doc
+    }
     @objc private func dictateAction() { editor.dictate() }
     @objc private func polishAction() { editor.showPolish() }
 
