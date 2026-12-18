@@ -699,6 +699,10 @@ struct NotchStage: View, Animatable {
             Spacer(minLength: 0)
             if let note = model.captionNote {
                 Text(note).font(.system(size: 13, weight: .medium)).foregroundColor(.white.opacity(0.6))
+                if let settings = CaptionEngine.settings(for: note) {
+                    Button("Open Privacy Settings") { NSWorkspace.shared.open(settings) }
+                        .buttonStyle(.plain).font(.system(size: 12, weight: .semibold)).foregroundColor(.white.opacity(0.85)).underline()
+                }
             } else if model.captionText.isEmpty {
                 Label("Listening to your Mac…", systemImage: "captions.bubble")
                     .font(.system(size: 13, weight: .medium)).foregroundColor(.white.opacity(0.55))
