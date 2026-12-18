@@ -1317,6 +1317,7 @@ enum SelfTest {
         m.memorize = 0
         r["memorisePercent"] = shares.map(String.init).joined(separator: ",")
         // timer target
+        r["subtitleImport"] = checkSubtitleImport()
         m.targetMinutes = 3; r["targetSeconds"] = m.targetSeconds; m.targetMinutes = 0
         // settings that change the layout
         m.widthPt = 520; m.lineCount = 4

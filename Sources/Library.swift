@@ -138,6 +138,7 @@ final class ScriptLibrary: ObservableObject {
         if ["txt", "md", "markdown", "text"].contains(ext) || ext.isEmpty {
             return (try? String(contentsOf: url, encoding: .utf8)) ?? (try? String(contentsOf: url, encoding: .isoLatin1))
         }
+        if ext == "srt" || ext == "vtt" { return subtitleText(url) }
         var opts: [NSAttributedString.DocumentReadingOptionKey: Any] = [:]
         switch ext {
         case "docx": opts[.documentType] = NSAttributedString.DocumentType.officeOpenXML
