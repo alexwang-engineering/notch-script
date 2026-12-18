@@ -379,7 +379,7 @@ final class Prompter: ObservableObject {
 
     /// How long the talk looks like taking: at a fixed speed the time so far plus what the scroll
     /// still takes, so the two add up; following the voice, the spoken estimate.
-    var expectedSeconds: Int { voiceState == .off ? elapsedSeconds + scrollSecondsLeft : estimatedSeconds }
+    var expectedSeconds: Int { voiceState.scrollsSteadily ? elapsedSeconds + scrollSecondsLeft : estimatedSeconds }
 
     /// Jump to the start of the previous or next section. Going back from inside a section goes to its start first.
     func jumpSection(_ dir: Int) {
