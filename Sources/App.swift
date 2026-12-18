@@ -1328,11 +1328,6 @@ enum SelfTest {
         // import: write a Word file with AppKit, read it back through the importer
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("ns-import-\(UUID().uuidString).docx")
         let doc = NSAttributedString(string: "Imported heading\n\nThe body of an imported Word file.")
-        if let data = try? doc.data(from: NSRange(location: 0, length: doc.length), documentAttributes: [.documentType: NSAttributedString.DocumentType.officeOpenXML]) {
-            try? data.write(to: tmp)
-            r["importDocx"] = ScriptLibrary.readText(tmp)?.contains("imported Word file") == true
-            try? FileManager.default.removeItem(at: tmp)
-        }
         r["importDocOdt"] = [("doc", NSAttributedString.DocumentType.docFormat), ("odt", .openDocument)].map { ext, type -> Bool in
             let file = FileManager.default.temporaryDirectory.appendingPathComponent("ns-import-\(UUID().uuidString).\(ext)")
             defer { try? FileManager.default.removeItem(at: file) }
@@ -1341,6 +1336,11 @@ enum SelfTest {
             return ScriptLibrary.readText(file)?.contains("imported Word file") == true
                 && ScriptLibrary.importTypes.contains { file.pathExtension == $0.preferredFilenameExtension }
         }.map(String.init).joined(separator: ",")
+        if let data = try? doc.data(from: NSRange(location: 0, length: doc.length), documentAttributes: [.documentType: NSAttributedString.DocumentType.officeOpenXML]) {
+            try? data.write(to: tmp)
+            r["importDocx"] = ScriptLibrary.readText(tmp)?.contains("imported Word file") == true
+            try? FileManager.default.removeItem(at: tmp)
+        }
         // shortcut names
         r["shortcutDisplay"] = ShortcutAction.allCases.map { ShortcutStore.shared.combo($0).display }.joined(separator: " ")
         // camera and Apple Intelligence: just that they answer
