@@ -786,6 +786,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return true
     }
 
+    /// Files dropped on the Dock icon, or opened with NotchScript from the Finder, are added as scripts.
+    /// At launch this comes before applicationDidFinishLaunching, so the import waits for that to finish.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        DispatchQueue.main.async { [self] in
+            editor.show()
+            guard library.importFiles(urls) == 0 else { return }
+            let alert = NSAlert()
+            alert.messageText = "Nothing to add"
+            alert.informativeText = "NotchScript found no text it could read in \(urls.count == 1 ? "that file" : "those files")."
+            alert.runModal()
+        }
+    }
+
     private var prompterMenu: NSMenu?
 
     private func buildMainMenu() {
