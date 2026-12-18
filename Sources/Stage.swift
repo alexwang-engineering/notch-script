@@ -7,7 +7,10 @@ struct StageMetrics: Equatable {
     var bodyW: CGFloat
     var bodyH: CGFloat
     static let margin: CGFloat = 30
-    var totalH: CGFloat { notchH + bodyH }
+    /// The band at the top for the timer and buttons: the notch's height, and on a screen without a
+    /// notch (an external display, a closed lid, a Mac without one) still room for the top bar.
+    var topH: CGFloat { max(notchH, 30) }
+    var totalH: CGFloat { topH + bodyH }
     var panelSize: CGSize { CGSize(width: bodyW + 2 * Self.margin, height: totalH + Self.margin) }
 }
 
@@ -547,7 +550,7 @@ struct TopBar: View {
     }
 
     var body: some View {
-        let y = max(m.notchH, 30) / 2
+        let y = m.topH / 2
         let left = m.panelSize.width / 2 - m.bodyW / 2
         let right = m.panelSize.width / 2 + m.bodyW / 2
         ZStack(alignment: .topLeading) {
@@ -660,7 +663,7 @@ struct NotchStage: View, Animatable {
                                        startPoint: .top, endPoint: .bottom), lineWidth: 1)
                 .opacity(Double(finish))
             VStack(spacing: 0) {
-                Color.clear.frame(height: m.notchH + 4)
+                Color.clear.frame(height: m.topH + 4)
                 ZStack {
                     if model.captions {
                         captionArea(height: areaH)
