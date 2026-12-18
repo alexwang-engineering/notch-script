@@ -932,6 +932,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !folder.isEmpty else { NSSound.beep(); return }
         editor.show(); library.renaming = folder; library.renameText = folder
     }
+    /// The script and folder items are greyed out when there is nothing for them to act on.
+    @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(duplicateAction), #selector(trashAction): return library.selected != nil
+        case #selector(renameFolderAction), #selector(removeFolderAction): return !library.selectedFolder.isEmpty
+        default: return true
+        }
+    }
     @objc private func removeFolderAction() {
         let folder = library.selectedFolder
         guard !folder.isEmpty else { NSSound.beep(); return }
