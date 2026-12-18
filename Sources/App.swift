@@ -965,16 +965,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func targetScreen() -> NSScreen? {
         let screens = NSScreen.screens
-        guard let i = Self.screenIndex(notched: screens.map { $0.safeAreaInsets.top > 0 }, external: model.externalDisplay) else {
+        let builtIn: [Bool] = screens.map { screen in
+            guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return false }
+            return CGDisplayIsBuiltin(id.uint32Value) != 0
+        }
+        guard let i = Self.screenIndex(notched: screens.map { $0.safeAreaInsets.top > 0 }, builtIn: builtIn, external: model.externalDisplay) else {
             return NSScreen.main
         }
         return screens[i]
     }
 
-    /// The screen the prompter opens on: under the notch, or, when asked, the first screen without one
-    /// (an external display with its own camera). Either way it falls back to the other kind, then the first.
-    static func screenIndex(notched: [Bool], external: Bool) -> Int? {
-        notched.firstIndex(of: !external) ?? (notched.isEmpty ? nil : 0)
+    /// The screen the prompter opens on: under the notch, or, when asked, the first external display
+    /// (one with its own camera; a laptop without a notch is built in but has none). Either way it
+    /// falls back to the other kind, then the first.
+    static func screenIndex(notched: [Bool], builtIn: [Bool], external: Bool) -> Int? {
+        if external, let i = builtIn.firstIndex(of: false) { return i }
+        return notched.firstIndex(of: !external) ?? (notched.isEmpty ? nil : 0)
     }
 
     private func computeMetrics(for screen: NSScreen) -> StageMetrics {
@@ -1335,11 +1341,13 @@ enum SelfTest {
         r["memorisePercent"] = shares.map(String.init).joined(separator: ",")
         // which screen: the notch by default, an external display when asked, falling back either way
         r["screenChoice"] = [
-            AppDelegate.screenIndex(notched: [false, true], external: false) == 1,
-            AppDelegate.screenIndex(notched: [true, false], external: true) == 1,
-            AppDelegate.screenIndex(notched: [true], external: true) == 0,
-            AppDelegate.screenIndex(notched: [false], external: false) == 0,
-            AppDelegate.screenIndex(notched: [], external: false) == nil,
+            AppDelegate.screenIndex(notched: [false, true], builtIn: [false, true], external: false) == 1,
+            AppDelegate.screenIndex(notched: [true, false], builtIn: [true, false], external: true) == 1,
+            AppDelegate.screenIndex(notched: [true], builtIn: [true], external: true) == 0,
+            AppDelegate.screenIndex(notched: [false], builtIn: [true], external: false) == 0,
+            AppDelegate.screenIndex(notched: [], builtIn: [], external: false) == nil,
+            // a laptop without a notch, listed first, and an external display
+            AppDelegate.screenIndex(notched: [false, false], builtIn: [true, false], external: true) == 1,
         ].allSatisfy { $0 }
         r["screens"] = NSScreen.screens.count
         // timer target
