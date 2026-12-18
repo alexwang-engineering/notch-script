@@ -973,6 +973,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func relayout() {
         guard let screen = targetScreen() else { return }
+        // the progress widget goes with the prompter, also when a display comes or goes
+        if model.widget { widgetPanel.place(on: screen, ghost: model.ghost && SelfTest.dir == nil && SelfTest.liveArgs == nil) }
         metrics = computeMetrics(for: screen)
         let size = metrics.panelSize
         let frame = NSRect(x: screen.frame.midX - size.width / 2, y: screen.frame.maxY - size.height, width: size.width, height: size.height)
@@ -1063,7 +1065,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.elapsed = 0
         model.elapsedSeconds = 0
         relayout()
-        if model.widget, let screen = targetScreen() { widgetPanel.place(on: screen, ghost: model.ghost && SelfTest.dir == nil && SelfTest.liveArgs == nil) }
         guard let panel else { return }
         panel.orderFrontRegardless()
         panel.displayIfNeeded()
