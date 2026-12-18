@@ -187,7 +187,9 @@ final class Prompter: ObservableObject {
     /// how far through the script the reading line is, 0…1
     var progress: Double { maxScroll > 0 ? Double(min(max(scrollY / maxScroll, 0), 1)) : 0 }
     /// The count-in before scrolling: only at a fixed speed, only from the top.
-    var countingIn: Bool { voiceState == .off && startDelay > 0 && scrollY == 0 && glideTarget == nil && elapsed < startDelay }
+    /// Only while the script scrolls on its own: Follow My Voice off, or on but starting or refused
+    /// (then it scrolls at the set speed). Following the words or the speaking pace needs no count-in.
+    var countingIn: Bool { voiceState != .following && voiceState != .pace && startDelay > 0 && scrollY == 0 && glideTarget == nil && elapsed < startDelay }
     var estimatedSeconds: Int { Int((Double(tokens.count) / 150 * 60).rounded()) }
     private var unitPos = 0
     private var lastSpoke: TimeInterval = 0

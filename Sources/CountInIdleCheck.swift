@@ -12,6 +12,8 @@ extension Prompter {
         markActivity()
         var t = CACurrentMediaTime()
         for _ in 0..<270 { t += 1.0 / 60; tick(dt: 1.0 / 60, now: t) }   // 4.5 s, still counting in
-        return !hidden
+        let counted = { (state: VoiceState) -> Bool in self.voiceState = state; self.elapsed = 0; return self.countingIn }
+        let byState = counted(.denied("no microphone")) && counted(.starting) && !counted(.following) && !counted(.pace)
+        return !hidden && byState
     }
 }
