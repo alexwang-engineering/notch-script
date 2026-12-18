@@ -209,7 +209,7 @@ enum Polisher {
 
     /// Paragraph groups of a few hundred words each, so every request stays well inside the model's limit.
     static func chunks(_ text: String) -> [String] {
-        let paras = text.components(separatedBy: "\n\n")
+        let paras = paragraphs(text)
         var out: [String] = []
         var cur: [String] = []
         var words = 0
