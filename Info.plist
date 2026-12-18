@@ -14,6 +14,22 @@
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSHumanReadableCopyright</key><string>© 2026 Alex Wang</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>Script</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>public.plain-text</string>
+        <string>public.rtf</string>
+        <string>com.apple.rtfd</string>
+        <string>net.daringfireball.markdown</string>
+        <string>org.openxmlformats.wordprocessingml.document</string>
+      </array>
+    </dict>
+  </array>
   <key>NSMicrophoneUsageDescription</key><string>NotchScript listens to your voice so the script can scroll as you speak. Audio is processed on this Mac only.</string>
   <key>NSSpeechRecognitionUsageDescription</key><string>NotchScript recognises your words on this Mac to follow your place in the script.</string>
 </dict>
