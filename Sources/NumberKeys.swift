@@ -36,8 +36,20 @@ extension ScriptParser {
         return (value >= 20 ? [String(value / 10)] : []) + ["10"] + (value % 10 > 0 ? [String(value % 10)] : [])
     }
 
-    /// Self-test: the script's spelled numbers give the keys the recognizer's digits give.
-    static func checkNumberKeys() -> Bool {
+    /// Self-test: the script's spelled numbers give the keys the recognizer's digits give, and a
+    /// number heard on its own moves the reading place on, as a word or a character does.
+    static func checkNumberKeys(_ m: Prompter) -> Bool {
+        let saved = m.script
+        m.script = "三件事很重要"
+        m.rebuild(resetPosition: true)
+        m.heard(transcriptKeys("3"))
+        let movedOn = m.currentToken > 0
+        m.script = saved
+        m.rebuild(resetPosition: true)
+        return movedOn && keysAgree()
+    }
+
+    static func keysAgree() -> Bool {
         let pairs = [("三件事", "3件事"), ("fifteen minutes", "15 minutes"), ("两个人", "2个人"), ("Twenty", "20"),
                      ("二十五个", "25个"), ("twenty-five years", "25 years"), ("十五", "15"), ("2026年", "2026年")]
         return pairs.allSatisfy { units(tokens($0.0)).map(\.key) == transcriptKeys($0.1) }
