@@ -670,7 +670,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if SelfTest.dir != nil || SelfTest.speechArgs != nil || SelfTest.liveArgs != nil {
             // test runs edit the script; they get a folder of their own, never the user's scripts
             let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("notchscript-test-\(UUID().uuidString)")
-            return ScriptLibrary(model: model, directory: tmp)
+            let chosen = UserDefaults.standard.string(forKey: "selectedScript")
+            let lib = ScriptLibrary(model: model, directory: tmp)
+            UserDefaults.standard.set(chosen, forKey: "selectedScript")   // opening it picked a test script; keep the user's choice
+            return lib
         }
         return ScriptLibrary(model: model)
     }()
