@@ -1345,6 +1345,8 @@ enum SelfTest {
         m.voiceState = .following
         r["voiceProblem"] = kept && clearedByToggle && m.voiceProblem == nil && Prompter.privacySettings(for: why) != nil
             && Prompter.privacySettings(for: "No microphone was found.") == nil
+            && Prompter.privacySettings(for: Prompter.speechOff)?.absoluteString.hasSuffix("Privacy_SpeechRecognition") == true
+            && Prompter.speechTurnedOff(.denied) && Prompter.speechTurnedOff(.restricted) && !Prompter.speechTurnedOff(.authorized) && !Prompter.speechTurnedOff(.notDetermined)
         m.voiceState = voiceBefore
         m.fontStyle = 0
         // import: write a Word file with AppKit, read it back through the importer

@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import NaturalLanguage
+import Speech
 
 /// One displayed word (with the punctuation that belongs to it).
 struct Token {
@@ -280,6 +281,8 @@ final class Prompter: ObservableObject {
     private func noteVoiceProblem() {
         switch voiceState {
         case .denied(let why): if voiceProblem != why { voiceProblem = why }
+        case .pace where Self.speechTurnedOff(SFSpeechRecognizer.authorizationStatus()):
+            if voiceProblem != Self.speechOff { voiceProblem = Self.speechOff }
         case .following, .pace: if voiceProblem != nil { voiceProblem = nil }
         default: break
         }
@@ -287,9 +290,14 @@ final class Prompter: ObservableObject {
 
     /// The Privacy pane to send someone to, when the problem is a permission they can turn on.
     static func privacySettings(for problem: String) -> URL? {
-        guard problem.contains("Microphone access") else { return nil }
-        return URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")
+        let pane = problem.contains("Microphone access") ? "Privacy_Microphone"
+            : problem == speechOff ? "Privacy_SpeechRecognition" : nil
+        return pane.flatMap { URL(string: "x-apple.systempreferences:com.apple.preference.security?\($0)") }
     }
+
+    /// With the microphone on but Speech Recognition refused, the prompter only keeps pace with your voice.
+    static let speechOff = "Speech Recognition is off, so the prompter scrolls while you speak instead of following your words. Turn it on in System Settings › Privacy & Security › Speech Recognition."
+    static func speechTurnedOff(_ status: SFSpeechRecognizerAuthorizationStatus) -> Bool { status == .denied || status == .restricted }
 
     private func saveScript() {
         guard persist else { return }
