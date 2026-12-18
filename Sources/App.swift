@@ -1305,6 +1305,7 @@ enum SelfTest {
         func line() -> Int { Int((m.scrollDestination / m.lineHeight).rounded()) }
         m.jumpSection(1); let l1 = line()
         m.jumpSection(1); let l2 = line()
+        r["mixedLocale"] = checkMixedLocale()
         m.jumpSection(-1); let l3 = line()
         r["sectionJumps"] = "\(l1),\(l2),\(l3)"
         // memorise: roughly a quarter / half / three quarters of 400 words hidden
