@@ -58,6 +58,14 @@ final class CameraWatcher {
 /// The sound comes from ScreenCaptureKit (macOS asks once for Screen & System Audio Recording);
 /// the words come from Apple's speech recogniser, on the Mac itself when the language allows.
 final class CaptionEngine: NSObject, SCStreamOutput, SCStreamDelegate {
+    static let speechOff = "Turn on Speech Recognition for NotchScript in System Settings › Privacy & Security."
+    static let screenOff = "Captions need Screen & System Audio Recording for NotchScript in System Settings › Privacy & Security."
+    /// The Privacy pane that fixes a caption note, when the note is about a permission.
+    static func settings(for note: String) -> URL? {
+        let pane = note == speechOff ? "Privacy_SpeechRecognition" : note == screenOff ? "Privacy_ScreenCapture" : nil
+        return pane.flatMap { URL(string: "x-apple.systempreferences:com.apple.preference.security?\($0)") }
+    }
+
     var onText: ((String) -> Void)?
     var onNote: ((String?) -> Void)?
 
@@ -81,7 +89,7 @@ final class CaptionEngine: NSObject, SCStreamOutput, SCStreamDelegate {
             DispatchQueue.main.async {
                 guard self.running else { return }
                 guard status == .authorized else {
-                    self.onNote?("Turn on Speech Recognition for NotchScript in System Settings › Privacy & Security.")
+                    self.onNote?(Self.speechOff)
                     return
                 }
                 self.recognizer = SFSpeechRecognizer(locale: locale) ?? SFSpeechRecognizer()
@@ -126,9 +134,9 @@ final class CaptionEngine: NSObject, SCStreamOutput, SCStreamDelegate {
                 self.beginRecognition()
             }
         } catch {
-            await MainActor.run {
-                self.onNote?("Captions need Screen & System Audio Recording for NotchScript in System Settings › Privacy & Security.")
-            }
+            // only a missing permission gets the permission message; anything else says what went wrong
+            let note = CGPreflightScreenCaptureAccess() ? "Captions could not start: \(error.localizedDescription)" : Self.screenOff
+            await MainActor.run { self.onNote?(note) }
         }
     }
 
