@@ -230,7 +230,10 @@ final class ScriptLibrary: ObservableObject {
     func delete(_ id: String) {
         // If it can't go to the Trash (a locked file, no permission), it stays open with its
         // last edits still to be saved, rather than being left behind without them.
-        guard (try? FileManager.default.trashItem(at: url(id), resultingItemURL: nil)) != nil else { return }
+        let file = url(id)
+        if FileManager.default.fileExists(atPath: file.path) {   // already gone (removed in Finder): just drop it
+            guard (try? FileManager.default.trashItem(at: file, resultingItemURL: nil)) != nil else { return }
+        }
         if id == selected { saveWork?.cancel() }
         reload()
         if id == selected {
