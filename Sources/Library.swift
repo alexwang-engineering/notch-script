@@ -155,6 +155,7 @@ final class ScriptLibrary: ObservableObject {
     @discardableResult
     func importFiles(_ urls: [URL], into folder: String = "") -> Int {
         flush()
+        guard !keepsUnsaved() else { return 0 }
         var last: String?
         for u in urls {
             let access = u.startAccessingSecurityScopedResource()
@@ -190,6 +191,7 @@ final class ScriptLibrary: ObservableObject {
 
     func newScript(in folder: String = "") {
         flush()
+        guard !keepsUnsaved() else { return }
         select(create(in: folder))
     }
 
@@ -197,6 +199,7 @@ final class ScriptLibrary: ObservableObject {
 
     func duplicate(_ id: String) {
         flush()
+        guard !keepsUnsaved() else { return }
         let text = (try? String(contentsOf: url(id), encoding: .utf8)) ?? ""
         select(create(text: text, in: docs.first { $0.id == id }?.folder ?? ""))
     }
@@ -204,11 +207,7 @@ final class ScriptLibrary: ObservableObject {
     func select(_ id: String) {
         guard id != selected || model.script.isEmpty else { return }
         flush()
-        // Its words exist only on screen: switching would throw them away, so say so again and stay.
-        if let u = unsaved, u.id == selected, FileManager.default.fileExists(atPath: url(u.id).path) {
-            saveProblem = u.problem
-            return
-        }
+        guard !keepsUnsaved() else { return }
         selected = id
         UserDefaults.standard.set(id, forKey: "selectedScript")
         loading = true
@@ -245,6 +244,16 @@ final class ScriptLibrary: ObservableObject {
         }
         saveWork = w
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: w)
+    }
+
+    /// True when the open script's words exist only on screen, so it must stay open: switching would throw
+    /// them away. Saving is tried once more first; the warning comes back when it still fails.
+    private func keepsUnsaved() -> Bool {
+        guard let u = unsaved, u.id == selected, FileManager.default.fileExists(atPath: url(u.id).path) else { return false }
+        if Self.save(model.script, to: url(u.id)) == nil { unsaved = nil; saveProblem = nil; return false }
+        if (try? String(contentsOf: url(u.id), encoding: .utf8)) == model.script { unsaved = nil; return false }   // nothing to lose
+        saveProblem = u.problem
+        return true
     }
 
     /// Writes a script; nil when it worked, otherwise what went wrong, in words.

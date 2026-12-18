@@ -16,10 +16,19 @@ extension ScriptLibrary {
         scratch.script = "Words that could not be saved"
         lib.select(other)
         let kept = lib.selected == first && scratch.script == "Words that could not be saved" && !(lib.saveProblem ?? "").isEmpty
+        let count = lib.docs.count
+        lib.newScript()
+        let noOrphan = lib.docs.count == count && lib.selected == first
         try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
-        scratch.script = "Words that could not be saved."
-        lib.select(other)
+        lib.select(other)   // the folder works again, with no new edit: saved, then switched
         let switched = lib.selected == other && scratch.script == "The other script"
-        return "\(kept),\(switched)"
+        // undoing back to what is on disk, while saving still fails, leaves nothing to lose
+        try? fm.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        scratch.script = "The other script, edited"
+        lib.flush()
+        scratch.script = "The other script"
+        lib.select(first)
+        let undone = lib.selected == first
+        return "\(kept),\(noOrphan),\(switched),\(undone)"
     }
 }
