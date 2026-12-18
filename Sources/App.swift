@@ -474,9 +474,15 @@ struct PolishSheet: View {
                 let out = try await Polisher.polish(text, tone: tone) { p in
                     DispatchQueue.main.async { ui.polishProgress = p }
                 }
-                await MainActor.run { ui.polished = out; ui.polishing = false }
+                await MainActor.run {
+                    ui.polishing = false
+                    if Polisher.resultStillFits(source: text, current: model.script, sheetOpen: ui.showPolish) { ui.polished = out }
+                }
             } catch {
-                await MainActor.run { ui.polishError = error.localizedDescription; ui.polishing = false }
+                await MainActor.run {
+                    ui.polishing = false
+                    if Polisher.resultStillFits(source: text, current: model.script, sheetOpen: ui.showPolish) { ui.polishError = error.localizedDescription }
+                }
             }
         }
     }
@@ -1313,6 +1319,7 @@ enum SelfTest {
             m.memorize = level
             shares.append((0..<400).filter { m.hidden($0) }.count * 100 / 400)
         }
+        r["polishResultFits"] = checkPolishResultFits()
         m.memorize = 4; shares.append((0..<400).filter { m.hidden($0) }.count * 100 / 400)
         m.memorize = 0
         r["memorisePercent"] = shares.map(String.init).joined(separator: ",")
