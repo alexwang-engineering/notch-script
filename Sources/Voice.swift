@@ -26,6 +26,9 @@ final class VoiceFollower {
     private var fileTimer: DispatchSourceTimer?
     private var audioSent: Double = 0          // seconds of audio handed to the recogniser so far
     private var taskAudioStart: Double = 0     // audio time at which the current recognition task began
+    /// Counts starts and stops, so a recognition task that was stopped cannot restart itself afterwards.
+    private var generation = 0
+    private var configObserver: NSObjectProtocol?
 
     func start(locale: Locale) {
         guard !running else { return }
@@ -47,6 +50,7 @@ final class VoiceFollower {
 
     func stop() {
         running = false
+        generation += 1
         fileTimer?.cancel(); fileTimer = nil
         task?.cancel(); task = nil
         lock.lock(); request?.endAudio(); request = nil; lock.unlock()
@@ -77,6 +81,10 @@ final class VoiceFollower {
         }
         engine.prepare()
         do { try engine.start() } catch { fail("The microphone could not be started."); return }
+        if configObserver == nil {
+            configObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine,
+                                                                    queue: .main) { [weak self] _ in self?.microphoneChanged() }
+        }
 
         let rec = SFSpeechRecognizer(locale: locale)
         if speechAllowed, let rec, rec.isAvailable, rec.supportsOnDeviceRecognition {
@@ -86,6 +94,17 @@ final class VoiceFollower {
         } else {
             onState?(.pace)
         }
+    }
+
+    /// AirPods or a headset plugged in or out mid-talk: the audio engine stops by itself, and the old
+    /// tap no longer matches the microphone. Start over on the microphone there is now.
+    private func microphoneChanged() {
+        guard running, tapInstalled else { return }
+        let locale = recognizer?.locale ?? Locale.current
+        let following = recognizer != nil
+        stop()
+        running = true
+        begin(locale: locale, speechAllowed: following)
     }
 
     /// One block of sound: to the recogniser, and its loudness to the glow.
@@ -155,19 +174,20 @@ final class VoiceFollower {
         req.shouldReportPartialResults = true
         req.requiresOnDeviceRecognition = true
         lock.lock(); request = req; lock.unlock()
+        let gen = generation
         task = recognizer.recognitionTask(with: req) { [weak self] result, error in
             guard let self else { return }
             if let result {
                 let keys = ScriptParser.transcriptKeys(result.bestTranscription.formattedString)
                 let end = self.taskAudioStart + (result.bestTranscription.segments.last.map { $0.timestamp + $0.duration } ?? 0)
                 DispatchQueue.main.async {
-                    guard self.running else { return }
+                    guard self.running, gen == self.generation else { return }
                     self.onHeard?(keys)
                     self.onHeardAt?(keys, end)
                 }
             }
             if error != nil || result?.isFinal == true {
-                DispatchQueue.main.async { self.taskEnded(failed: error != nil) }
+                DispatchQueue.main.async { if gen == self.generation { self.taskEnded(failed: error != nil) } }
             }
         }
     }
@@ -185,6 +205,9 @@ final class VoiceFollower {
                 return
             }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.startTask() }
+        let gen = generation
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            if let self, gen == self.generation { self.startTask() }
+        }
     }
 }
