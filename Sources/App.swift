@@ -312,7 +312,7 @@ struct MainView: View {
                     .labelsHidden()
                 }
                 .disabled(!model.voiceState.usesSpeed)
-                if !model.voiceFollow && model.scrollSeconds > 0 {
+                if model.scrollsAtSpeed && model.scrollSeconds > 0 {
                     Text(String(format: "At this speed the script takes %d:%02d", model.scrollSeconds / 60, model.scrollSeconds % 60))
                         .font(.caption).foregroundStyle(.secondary)
                 }

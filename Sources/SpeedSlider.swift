@@ -4,6 +4,14 @@ extension VoiceState {
     /// this speed, so its slider must stay usable.
     var usesSpeed: Bool { self != .following }
 
+}
+
+extension Prompter {
+    /// Whether the script scrolls at the set speed: Follow My Voice off, or on but not able to follow.
+    var scrollsAtSpeed: Bool { !voiceFollow || (voiceState != .off && voiceState.usesSpeed) }
+}
+
+extension VoiceState {
     /// Self-test: the speed slider is usable in each state except while following the words.
     static func checkUsesSpeed() -> String {
         let states: [VoiceState] = [.off, .starting, .pace, .denied("no microphone"), .following]
