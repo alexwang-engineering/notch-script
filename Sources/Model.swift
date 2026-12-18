@@ -512,7 +512,8 @@ final class Prompter: ObservableObject {
             followVelocity = velocity
         }
         let clamped = CGFloat(min(max(y, 0), Double(maxScroll)))
-        if clamped != scrollY { scrollY = clamped }
+        // text still moving counts as activity, so "Hide when idle" never hides mid-sentence
+        if clamped != scrollY { scrollY = clamped; lastActivity = now }
     }
 
     /// Called with everything recognised so far in the current utterance.
