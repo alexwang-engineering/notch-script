@@ -198,7 +198,7 @@ final class ScriptLibrary: ObservableObject {
     var selectedFolder: String { docs.first { $0.id == selected }?.folder ?? "" }
 
     func duplicate(_ id: String) {
-        guard !keepsUnsaved() else { return }   // it saves the open script once more itself
+        guard !keepsUnsaved() else { return }   // it saves any pending edit first
         flush()
         let text = (try? String(contentsOf: url(id), encoding: .utf8)) ?? ""
         select(create(text: text, in: docs.first { $0.id == id }?.folder ?? ""))
@@ -249,6 +249,7 @@ final class ScriptLibrary: ObservableObject {
     /// True when the open script's words exist only on screen, so it must stay open: switching would throw
     /// them away. Saving is tried once more first; the warning comes back when it still fails.
     private func keepsUnsaved() -> Bool {
+        flush()
         guard let u = unsaved, u.id == selected, FileManager.default.fileExists(atPath: url(u.id).path) else { return false }
         if Self.save(model.script, to: url(u.id)) == nil { unsaved = nil; saveProblem = nil; return false }
         if (try? String(contentsOf: url(u.id), encoding: .utf8)) == model.script { unsaved = nil; return false }   // nothing to lose
