@@ -136,7 +136,7 @@ struct MainView: View {
             }
             ToolbarItem(placement: .primaryAction) {
                 Button(action: toggle) {
-                    Label(model.shown ? "Hide Prompter" : "Start Prompter",
+                    Label(model.shown ? "Hide Prompter" : "Show Prompter",
                           systemImage: model.shown ? "stop.fill" : "play.fill")
                         .contentTransition(.symbolEffect(.replace))
                 }
