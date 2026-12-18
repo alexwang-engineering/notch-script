@@ -11,6 +11,14 @@ struct ScriptDoc: Identifiable, Equatable {
     var title: String
     var words: Int
     var modified: Date
+    var text = ""                  // the whole script, so a search finds words anywhere in it
+
+    /// Whether a search matches: the title or any part of the text, ignoring case and accents.
+    func matches(_ query: String) -> Bool {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
+        return q.isEmpty || title.range(of: q, options: options) != nil || text.range(of: q, options: options) != nil
+    }
 }
 
 /// Keeps several scripts on disk and feeds the selected one to the prompter.
@@ -80,7 +88,7 @@ final class ScriptLibrary: ObservableObject {
             let date = (try? f.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
             let base = f.deletingPathExtension().lastPathComponent
             return ScriptDoc(id: folder.isEmpty ? base : folder + "/" + base, folder: folder,
-                             title: Self.title(of: text), words: Self.wordCount(text), modified: date)
+                             title: Self.title(of: text), words: Self.wordCount(text), modified: date, text: text)
         }
         .sorted { $0.modified > $1.modified }
     }
@@ -226,6 +234,7 @@ final class ScriptLibrary: ObservableObject {
         if let i = docs.firstIndex(where: { $0.id == id }) {
             docs[i].title = Self.title(of: text)
             docs[i].words = Self.wordCount(text)
+            docs[i].text = text
         }
         saveWork?.cancel()
         let target = url(id)
