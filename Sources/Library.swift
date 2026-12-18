@@ -228,8 +228,10 @@ final class ScriptLibrary: ObservableObject {
 
     /// Moves the script to the Trash. If it was the last one, a fresh empty script takes its place.
     func delete(_ id: String) {
+        // If it can't go to the Trash (a locked file, no permission), it stays open with its
+        // last edits still to be saved, rather than being left behind without them.
+        guard (try? FileManager.default.trashItem(at: url(id), resultingItemURL: nil)) != nil else { return }
         if id == selected { saveWork?.cancel() }
-        try? FileManager.default.trashItem(at: url(id), resultingItemURL: nil)
         reload()
         if id == selected {
             selected = nil

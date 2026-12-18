@@ -20,6 +20,6 @@ extension ScriptLibrary {
         lib.removeFolder("Talks")
         let removed = read("Intro 3") == "Talks intro again" && read("Outro") == "Talks outro"
             && !fm.fileExists(atPath: folder.appendingPathComponent("Talks").path) && !lib.folders.contains("Talks")
-        return "\(moved),\(removed),\(ScriptLibrary.freeID("A", in: "F") { $0 == "F/A" })"
+        return "\(moved),\(removed),\(ScriptLibrary.freeID("A", in: "F") { $0 == "F/A" }),\(checkDeleteFailKeepsEdits())"
     }
 }
