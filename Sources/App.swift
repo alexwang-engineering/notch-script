@@ -1333,6 +1333,14 @@ enum SelfTest {
             r["importDocx"] = ScriptLibrary.readText(tmp)?.contains("imported Word file") == true
             try? FileManager.default.removeItem(at: tmp)
         }
+        r["importDocOdt"] = [("doc", NSAttributedString.DocumentType.docFormat), ("odt", .openDocument)].map { ext, type -> Bool in
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("ns-import-\(UUID().uuidString).\(ext)")
+            defer { try? FileManager.default.removeItem(at: file) }
+            guard let data = try? doc.data(from: NSRange(location: 0, length: doc.length), documentAttributes: [.documentType: type]),
+                  (try? data.write(to: file)) != nil else { return false }
+            return ScriptLibrary.readText(file)?.contains("imported Word file") == true
+                && ScriptLibrary.importTypes.contains { file.pathExtension == $0.preferredFilenameExtension }
+        }.map(String.init).joined(separator: ",")
         // shortcut names
         r["shortcutDisplay"] = ShortcutAction.allCases.map { ShortcutStore.shared.combo($0).display }.joined(separator: " ")
         // camera and Apple Intelligence: just that they answer

@@ -130,7 +130,8 @@ final class ScriptLibrary: ObservableObject {
 
     static let importTypes: [UTType] = [.plainText, .utf8PlainText, .rtf, .rtfd,
                                         UTType(filenameExtension: "md") ?? .plainText,
-                                        UTType(filenameExtension: "docx") ?? .data]
+                                        UTType(filenameExtension: "docx") ?? .data,
+                                        UTType(filenameExtension: "doc") ?? .data, UTType(filenameExtension: "odt") ?? .data]
 
     /// Reads plain text, Markdown, RTF and Word files as plain text.
     static func readText(_ url: URL) -> String? {
@@ -142,6 +143,7 @@ final class ScriptLibrary: ObservableObject {
         switch ext {
         case "docx": opts[.documentType] = NSAttributedString.DocumentType.officeOpenXML
         case "doc": opts[.documentType] = NSAttributedString.DocumentType.docFormat
+        case "odt": opts[.documentType] = NSAttributedString.DocumentType.openDocument
         case "rtf": opts[.documentType] = NSAttributedString.DocumentType.rtf
         case "rtfd": opts[.documentType] = NSAttributedString.DocumentType.rtfd
         default: break
