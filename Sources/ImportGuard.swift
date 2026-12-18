@@ -4,15 +4,15 @@ extension ScriptLibrary {
     /// Larger than any script: a file this big is not one, and reading it would hold up the app.
     static let largestImport = 5_000_000
 
-    /// False for a folder, a file too large to be a script, or a picture or archive renamed to .txt,
-    /// which would otherwise come in as a script of junk.
+    /// False for a folder, a text file too large to be a script, or a picture or archive renamed to .txt,
+    /// which would otherwise come in as a script of junk. Word, RTF(D), PDF and PowerPoint files are
+    /// read by their own importers and may be large (pictures) or a package (.rtfd), so they pass.
     static func looksImportable(_ url: URL) -> Bool {
-        let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey])
-        // A PowerPoint deck is big because of its pictures; only its speaker notes are read (#54).
-        let sizeLimited = url.pathExtension.lowercased() != "pptx"
-        guard values?.isDirectory != true, !sizeLimited || (values?.fileSize ?? 0) <= largestImport else { return false }
         let plain = ["txt", "md", "markdown", "text", ""].contains(url.pathExtension.lowercased())
-        guard plain, let handle = try? FileHandle(forReadingFrom: url) else { return true }
+        guard plain else { return true }
+        let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey])
+        guard values?.isDirectory != true, (values?.fileSize ?? 0) <= largestImport,
+              let handle = try? FileHandle(forReadingFrom: url) else { return false }
         defer { try? handle.close() }
         let head = (try? handle.read(upToCount: 4096)) ?? Data()
         let utf16 = head.starts(with: [0xFF, 0xFE]) || head.starts(with: [0xFE, 0xFF])
@@ -31,6 +31,9 @@ extension ScriptLibrary {
         let big = looksImportable(file("d.txt", Data(repeating: 0x61, count: largestImport + 1)))
         let folder = looksImportable(dir)
         let bigDeck = looksImportable(file("e.pptx", Data(repeating: 0x61, count: largestImport + 1)))
-        return "\(text),\(utf16),\(png),\(big),\(folder),\(bigDeck)"
+        let bigDoc = looksImportable(file("f.docx", Data(repeating: 0x61, count: largestImport + 1)))
+        let rtfd = dir.appendingPathComponent("g.rtfd", isDirectory: true)
+        try? fm.createDirectory(at: rtfd, withIntermediateDirectories: true)
+        return "\(text),\(utf16),\(png),\(big),\(folder),\(bigDeck),\(bigDoc),\(looksImportable(rtfd))"
     }
 }
