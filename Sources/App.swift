@@ -1320,6 +1320,7 @@ enum SelfTest {
         m.targetMinutes = 3; r["targetSeconds"] = m.targetSeconds; m.targetMinutes = 0
         // settings that change the layout
         m.widthPt = 520; m.lineCount = 4
+        r["pptxNotes"] = checkPPTXNotes()
         r["layout"] = "\(Int(m.bodyWidth))x\(Int(m.bodyHeight)) lines \(Int(m.visibleLines))"
         m.widthPt = 446; m.lineCount = 3
         // fonts all resolve
