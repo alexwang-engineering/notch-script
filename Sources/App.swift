@@ -203,6 +203,9 @@ struct MainView: View {
         .animation(Motion.ui(.smooth(duration: 0.3)), value: library.folders)
         .listStyle(.sidebar)
         .scrollContentBackground(.hidden)
+        .onDeleteCommand {   // the Delete key on a selected script asks first, as Move to Trash does
+            if let doc = library.docs.first(where: { $0.id == library.selected }) { library.pendingDelete = doc }
+        }
         .background(BehindWindowBlur(material: .sidebar).ignoresSafeArea())
         .searchable(text: $ui.query, placement: .sidebar, prompt: "Search")
         .dropDestination(for: URL.self) { urls, _ in library.importFiles(urls) > 0 }
@@ -510,6 +513,7 @@ struct SettingsView: View {
                     Text("Others in a call or recording won’t see it, where macOS allows this.")
                         .foregroundStyle(.secondary)
                 }
+                OpenAtLoginSection()
             }
             .formStyle(.grouped)
             .tabItem { Label("General", systemImage: "gearshape") }
