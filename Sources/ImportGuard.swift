@@ -4,15 +4,17 @@ extension ScriptLibrary {
     /// Larger than any script: a file this big is not one, and reading it would hold up the app.
     static let largestImport = 5_000_000
 
-    /// False for a folder, a text file too large to be a script, or a picture or archive renamed to .txt,
-    /// which would otherwise come in as a script of junk. Word, RTF(D), PDF and PowerPoint files are
-    /// read by their own importers and may be large (pictures) or a package (.rtfd), so they pass.
+    /// False for a folder, a file too large to be a script, or a picture or archive renamed to .txt,
+    /// which would otherwise come in as a script of junk.
     static func looksImportable(_ url: URL) -> Bool {
-        let plain = ["txt", "md", "markdown", "text", ""].contains(url.pathExtension.lowercased())
-        guard plain else { return true }
+        let ext = url.pathExtension.lowercased()
         let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey])
-        guard values?.isDirectory != true, (values?.fileSize ?? 0) <= largestImport,
-              let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        // A PowerPoint deck is big because of its pictures; only its speaker notes are read (#54).
+        guard ext == "pptx" || (values?.fileSize ?? 0) <= largestImport else { return false }
+        // An .rtfd is a folder on disk, and the only one that is a document.
+        guard ext == "rtfd" || values?.isDirectory != true else { return false }
+        guard ["txt", "md", "markdown", "text", ""].contains(ext) else { return true }
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
         defer { try? handle.close() }
         let head = (try? handle.read(upToCount: 4096)) ?? Data()
         let utf16 = head.starts(with: [0xFF, 0xFE]) || head.starts(with: [0xFE, 0xFF])
