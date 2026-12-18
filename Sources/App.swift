@@ -311,8 +311,8 @@ struct MainView: View {
                     } minimumValueLabel: { Image(systemName: "tortoise") } maximumValueLabel: { Image(systemName: "hare") }
                     .labelsHidden()
                 }
-                .disabled(model.voiceFollow)
-                if !model.voiceFollow && model.scrollSeconds > 0 {
+                .disabled(!model.voiceState.usesSpeed)
+                if model.scrollsAtSpeed && model.scrollSeconds > 0 {
                     Text(String(format: "At this speed the script takes %d:%02d", model.scrollSeconds / 60, model.scrollSeconds % 60))
                         .font(.caption).foregroundStyle(.secondary)
                 }
@@ -1367,6 +1367,7 @@ enum SelfTest {
         m.rebuild(resetPosition: true)
         m.speed = 20
         var report: [String: Any] = [:]
+        report["speedSlider"] = VoiceState.checkUsesSpeed()
         report["checks"] = featureChecks(m)
         m.script = script
         m.rebuild(resetPosition: true)
