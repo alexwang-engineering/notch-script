@@ -354,7 +354,8 @@ extension View {
 struct WaveLayer: View {
     var m: StageMetrics
     @ObservedObject var live: LiveState
-    var body: some View { ColourWave(m: m, level: live.level, phase: live.phase) }
+    // Reduce Motion: the wave holds its shape and only rises and falls with your voice
+    var body: some View { ColourWave(m: m, level: live.level, phase: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : live.phase) }
 }
 
 /// The script text. Only this view follows the scroll position each frame; the lines themselves are a
