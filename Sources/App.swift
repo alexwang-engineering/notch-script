@@ -205,7 +205,10 @@ struct MainView: View {
         .scrollContentBackground(.hidden)
         .background(BehindWindowBlur(material: .sidebar).ignoresSafeArea())
         .searchable(text: $ui.query, placement: .sidebar, prompt: "Search")
-        .dropDestination(for: URL.self) { urls, _ in library.importFiles(urls) > 0 }
+        .dropDestination(for: URL.self) { urls, _ in
+            DispatchQueue.main.async { library.importAndReport(urls) }   // after the drop, so a message can't hold up the Finder
+            return !urls.isEmpty
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             HStack(spacing: 8) {
                 Button { library.newScript(in: library.selectedFolder) } label: { Label("New Script", systemImage: "plus") }

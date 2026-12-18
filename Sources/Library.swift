@@ -149,6 +149,9 @@ final class ScriptLibrary: ObservableObject {
         return (try? NSAttributedString(url: url, options: opts, documentAttributes: nil))?.string
     }
 
+    /// Files the last import left out, for `importAndReport`.
+    var skippedImports: [URL] = []
+
     /// Adds each file as a new script; returns how many could be read.
     @discardableResult
     func importFiles(_ urls: [URL], into folder: String = "") -> Int {
@@ -158,7 +161,7 @@ final class ScriptLibrary: ObservableObject {
         for u in urls {
             let access = u.startAccessingSecurityScopedResource()
             defer { if access { u.stopAccessingSecurityScopedResource() } }
-            guard Self.looksImportable(u), let text = Self.readText(u), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+            guard Self.looksImportable(u), let text = Self.readText(u), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { skippedImports.append(u); continue }
             last = create(text: text, in: folder)
             made += 1
         }
@@ -172,7 +175,7 @@ final class ScriptLibrary: ObservableObject {
         panel.allowsMultipleSelection = true
         panel.message = "Choose text, Markdown, RTF or Word files to add as scripts."
         panel.prompt = "Import"
-        if panel.runModal() == .OK { importFiles(panel.urls) }
+        if panel.runModal() == .OK { importAndReport(panel.urls) }
     }
 
     /// Keeps a copy of a text as its own script without switching to it.

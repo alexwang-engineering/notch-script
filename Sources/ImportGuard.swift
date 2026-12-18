@@ -4,13 +4,18 @@ extension ScriptLibrary {
     /// Larger than any script: a file this big is not one, and reading it would hold up the app.
     static let largestImport = 5_000_000
 
+    /// A PowerPoint deck is big because of its pictures; only its speaker notes are read (#54).
+    static func isTooLarge(_ url: URL) -> Bool {
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        return url.pathExtension.lowercased() != "pptx" && size > largestImport
+    }
+
     /// False for a folder, a file too large to be a script, or a picture or archive renamed to .txt,
     /// which would otherwise come in as a script of junk.
     static func looksImportable(_ url: URL) -> Bool {
         let ext = url.pathExtension.lowercased()
-        let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey])
-        // A PowerPoint deck is big because of its pictures; only its speaker notes are read (#54).
-        guard ext == "pptx" || (values?.fileSize ?? 0) <= largestImport else { return false }
+        let values = try? url.resourceValues(forKeys: [.isDirectoryKey])
+        guard !isTooLarge(url) else { return false }
         // An .rtfd is a folder on disk, and the only one that is a document.
         guard ext == "rtfd" || values?.isDirectory != true else { return false }
         guard ["txt", "md", "markdown", "text", ""].contains(ext) else { return true }
@@ -36,6 +41,6 @@ extension ScriptLibrary {
         let bigDoc = looksImportable(file("f.docx", Data(repeating: 0x61, count: largestImport + 1)))
         let rtfd = dir.appendingPathComponent("g.rtfd", isDirectory: true)
         try? fm.createDirectory(at: rtfd, withIntermediateDirectories: true)
-        return "\(text),\(utf16),\(png),\(big),\(folder),\(bigDeck),\(bigDoc),\(looksImportable(rtfd))"
+        return "\(text),\(utf16),\(png),\(big),\(folder),\(bigDeck),\(bigDoc),\(looksImportable(rtfd)),\(checkSkippedImports())"
     }
 }
