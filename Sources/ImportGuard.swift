@@ -8,7 +8,9 @@ extension ScriptLibrary {
     /// which would otherwise come in as a script of junk.
     static func looksImportable(_ url: URL) -> Bool {
         let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey])
-        guard values?.isDirectory != true, (values?.fileSize ?? 0) <= largestImport else { return false }
+        // A PowerPoint deck is big because of its pictures; only its speaker notes are read (#54).
+        let sizeLimited = url.pathExtension.lowercased() != "pptx"
+        guard values?.isDirectory != true, !sizeLimited || (values?.fileSize ?? 0) <= largestImport else { return false }
         let plain = ["txt", "md", "markdown", "text", ""].contains(url.pathExtension.lowercased())
         guard plain, let handle = try? FileHandle(forReadingFrom: url) else { return true }
         defer { try? handle.close() }
@@ -28,6 +30,7 @@ extension ScriptLibrary {
         let png = looksImportable(file("c.txt", Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D])))
         let big = looksImportable(file("d.txt", Data(repeating: 0x61, count: largestImport + 1)))
         let folder = looksImportable(dir)
-        return "\(text),\(utf16),\(png),\(big),\(folder)"
+        let bigDeck = looksImportable(file("e.pptx", Data(repeating: 0x61, count: largestImport + 1)))
+        return "\(text),\(utf16),\(png),\(big),\(folder),\(bigDeck)"
     }
 }
