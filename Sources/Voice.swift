@@ -109,9 +109,9 @@ final class VoiceFollower {
         guard !running else { return }
         running = true
         onState?(.starting)
-        SFSpeechRecognizer.requestAuthorization { status in
+        SFSpeechRecognizer.requestAuthorization { [weak self] status in
             DispatchQueue.main.async {
-                guard self.running else { return }
+                guard let self, self.running else { return }
                 guard status == .authorized, let rec = SFSpeechRecognizer(locale: locale), rec.isAvailable,
                       rec.supportsOnDeviceRecognition, let file = try? AVAudioFile(forReading: url) else {
                     self.onState?(.pace); return
