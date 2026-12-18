@@ -34,13 +34,14 @@ final class VoiceFollower {
         guard !running else { return }
         running = true
         onState?(.starting)
+        let gen = generation   // a quick off-and-on must not let this start's answers begin a second time
         AVCaptureDevice.requestAccess(for: .audio) { [weak self] ok in
             DispatchQueue.main.async {
-                guard let self, self.running else { return }
+                guard let self, self.running, gen == self.generation else { return }
                 guard ok else { self.fail("Microphone access is off. Turn it on in System Settings › Privacy & Security › Microphone."); return }
                 SFSpeechRecognizer.requestAuthorization { status in
                     DispatchQueue.main.async {
-                        guard self.running else { return }
+                        guard self.running, gen == self.generation else { return }
                         self.begin(locale: locale, speechAllowed: status == .authorized)
                     }
                 }
