@@ -227,12 +227,15 @@ final class ScriptLibrary: ObservableObject {
     }
 
     /// Moves the script to the Trash. If it was the last one, a fresh empty script takes its place.
+    /// Moves a file to the Trash; the self-test swaps in one that fails, so it never reaches the real Trash.
+    var trash: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
+
     func delete(_ id: String) {
         // If it can't go to the Trash (a locked file, no permission), it stays open with its
         // last edits still to be saved, rather than being left behind without them.
         let file = url(id)
         if FileManager.default.fileExists(atPath: file.path) {   // already gone (removed in Finder): just drop it
-            guard (try? FileManager.default.trashItem(at: file, resultingItemURL: nil)) != nil else { return }
+            guard (try? trash(file)) != nil else { return }
         }
         if id == selected { saveWork?.cancel() }
         reload()
