@@ -198,7 +198,7 @@ final class Prompter: ObservableObject {
     /// the three quick sizes in the menu; picking one sets the width
     @Published var sizePreset: Int { didSet { d.set(sizePreset, forKey: "sizePreset"); if didInit { widthPt = Double([380, 446, 560][min(max(sizePreset, 0), 2)]) } } }
     private var didInit = false
-    @Published var voiceFollow: Bool { didSet { d.set(voiceFollow, forKey: "voiceFollow") } }
+    @Published var voiceFollow: Bool { didSet { d.set(voiceFollow, forKey: "voiceFollow"); voiceProblem = nil } }   // turning it off or on again starts afresh
     @Published var ghost: Bool { didSet { d.set(ghost, forKey: "ghost") } }
     @Published var border: Bool { didSet { d.set(border, forKey: "border") } }
     /// the open prompter settles into Liquid Glass instead of solid black

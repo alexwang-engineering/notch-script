@@ -1337,8 +1337,13 @@ enum SelfTest {
         let why = "Microphone access is off. Turn it on in System Settings › Privacy & Security › Microphone."
         m.voiceState = .denied(why); m.voiceState = .off
         let kept = m.voiceProblem == why
+        m.voiceState = .denied(why)
+        let followBefore = m.voiceFollow
+        m.voiceFollow.toggle(); m.voiceFollow = followBefore
+        let clearedByToggle = m.voiceProblem == nil
+        m.voiceState = .denied(why)
         m.voiceState = .following
-        r["voiceProblem"] = kept && m.voiceProblem == nil && Prompter.privacySettings(for: why) != nil
+        r["voiceProblem"] = kept && clearedByToggle && m.voiceProblem == nil && Prompter.privacySettings(for: why) != nil
             && Prompter.privacySettings(for: "No microphone was found.") == nil
         m.voiceState = voiceBefore
         m.fontStyle = 0
