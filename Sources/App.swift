@@ -1332,6 +1332,7 @@ enum SelfTest {
             try? data.write(to: tmp)
             r["importDocx"] = ScriptLibrary.readText(tmp)?.contains("imported Word file") == true
             try? FileManager.default.removeItem(at: tmp)
+            r["autosaveOnce"] = ScriptLibrary.checkAutosaveOnce()
         }
         // shortcut names
         r["shortcutDisplay"] = ShortcutAction.allCases.map { ShortcutStore.shared.combo($0).display }.joined(separator: " ")

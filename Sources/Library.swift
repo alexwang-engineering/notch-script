@@ -234,7 +234,11 @@ final class ScriptLibrary: ObservableObject {
             if let self, let i = self.docs.firstIndex(where: { $0.id == id }) { self.docs[i].modified = Date() }
         }
         saveWork = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: w)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            guard !w.isCancelled else { return }
+            w.perform()
+            w.cancel()   // it has run: a later flush() must not write this older text again
+        }
     }
 
     /// Writes any pending edit now (before switching scripts or quitting).
