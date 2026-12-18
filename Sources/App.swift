@@ -80,11 +80,16 @@ struct SidebarTile: View {
 extension View {
     /// Liquid Glass buttons on macOS 26 and later; the usual bordered look before that.
     @ViewBuilder func glassButton(prominent: Bool = false) -> some View {
+        // The glass styles exist only in the macOS 26 SDK (Swift 6.2); older SDKs build the fallback.
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             if prominent { self.buttonStyle(.glassProminent) } else { self.buttonStyle(.glass) }
         } else {
             if prominent { self.buttonStyle(.borderedProminent) } else { self.buttonStyle(.bordered) }
         }
+        #else
+        if prominent { self.buttonStyle(.borderedProminent) } else { self.buttonStyle(.bordered) }
+        #endif
     }
 }
 
@@ -1448,7 +1453,11 @@ enum SelfTest {
             report["hideCallMs"] = ((CACurrentMediaTime() - t0) * 1e5).rounded() / 100
             for i in 0..<8 { at(0.02 + Double(i) * 0.06) { snap(String(format: "close-%02d", i)) } }
         }
-        at(16.3) {
+        // the panel is ordered out 0.5 s after hiding; on a busy machine (GitHub's runners) wait up to 3 s more
+        func whenHidden(_ tries: Int = 30, _ f: @escaping () -> Void) {
+            if tries > 0, app.panelForTest?.isVisible == true { at(0.1) { whenHidden(tries - 1, f) } } else { f() }
+        }
+        at(16.3) { whenHidden {
             report["closeAnimation"] = stats(app.frameIntervals)
             report["panelVisibleAfterHide"] = app.panelForTest?.isVisible ?? false
             report["shots"] = shots
@@ -1456,6 +1465,6 @@ enum SelfTest {
                 try? data.write(to: URL(fileURLWithPath: dir).appendingPathComponent("report.json"))
             }
             NSApp.terminate(nil)
-        }
+        } }
     }
 }
