@@ -531,8 +531,7 @@ struct TopBar: View {
             let left = model.targetSeconds - model.elapsedSeconds
             return left >= 0 ? "\(clock(left)) left" : "+\(clock(-left)) over"
         }
-        // at a fixed speed: the time so far plus what the scroll still takes, so it adds up
-        let total = model.voiceState == .off ? model.elapsedSeconds + model.scrollSecondsLeft : model.estimatedSeconds
+        let total = model.expectedSeconds
         return total > 0 ? "\(clock(model.elapsedSeconds)) / \(clock(total))" : clock(model.elapsedSeconds)
     }
 

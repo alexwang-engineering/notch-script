@@ -1337,6 +1337,11 @@ enum SelfTest {
         m.speed = 10; let at10 = m.scrollSeconds
         m.speed = speedWas
         r["scrollSeconds"] = "\(at20),\(at10) words \(m.estimatedSeconds)"
+        // the progress widget's "of m:ss" is the same total as the timer pill's
+        let voiceWas = m.voiceState
+        m.voiceState = .off
+        r["widgetTotal"] = m.targetSeconds == m.elapsedSeconds + m.scrollSecondsLeft && m.targetSeconds != m.estimatedSeconds
+        m.voiceState = voiceWas
         // import: write a Word file with AppKit, read it back through the importer
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("ns-import-\(UUID().uuidString).docx")
         let doc = NSAttributedString(string: "Imported heading\n\nThe body of an imported Word file.")

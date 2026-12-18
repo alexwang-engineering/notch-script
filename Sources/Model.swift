@@ -375,7 +375,11 @@ final class Prompter: ObservableObject {
     func markActivity() { lastActivity = CACurrentMediaTime() }
 
     /// talk length to aim for: the target if one is set, otherwise the estimate
-    var targetSeconds: Int { targetMinutes > 0 ? Int((targetMinutes * 60).rounded()) : estimatedSeconds }
+    var targetSeconds: Int { targetMinutes > 0 ? Int((targetMinutes * 60).rounded()) : expectedSeconds }
+
+    /// How long the talk looks like taking: at a fixed speed the time so far plus what the scroll
+    /// still takes, so the two add up; following the voice, the spoken estimate.
+    var expectedSeconds: Int { voiceState == .off ? elapsedSeconds + scrollSecondsLeft : estimatedSeconds }
 
     /// Jump to the start of the previous or next section. Going back from inside a section goes to its start first.
     func jumpSection(_ dir: Int) {
