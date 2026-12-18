@@ -121,6 +121,9 @@ final class CaptionEngine: NSObject, SCStreamOutput, SCStreamDelegate {
             try await s.startCapture()
             await MainActor.run {
                 guard self.running else { Task { try? await s.stopCapture() }; return }
+                // hiding and showing again quickly starts a second capture before the first one is up:
+                // keep only one, or the first runs on unseen, feeding the same captions twice
+                if let old = self.stream, old !== s { Task { try? await old.stopCapture() } }
                 self.stream = s
                 self.onNote?(nil)
                 self.beginRecognition()
