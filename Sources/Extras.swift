@@ -214,7 +214,11 @@ enum Polisher {
         var cur: [String] = []
         var words = 0
         for p in paras {
-            let n = p.split(whereSeparator: \.isWhitespace).count
+            // counted as words, not as runs between spaces: a Chinese paragraph has no spaces at all
+            var n = 0
+            p.enumerateSubstrings(in: p.startIndex..<p.endIndex, options: [.byWords, .substringNotRequired]) { _, r, _, _ in
+                if !p[r].allSatisfy(\.isWhitespace) { n += 1 }
+            }
             if words + n > 300 && !cur.isEmpty { out.append(cur.joined(separator: "\n\n")); cur = []; words = 0 }
             cur.append(p); words += n
         }
