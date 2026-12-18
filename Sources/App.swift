@@ -493,6 +493,10 @@ struct SettingsView: View {
                 Section("Look") {
                     Toggle("Liquid Glass prompter", isOn: $model.glass)
                     Toggle("Progress widget while presenting", isOn: $model.widget)
+                    Picker("Show the prompter on", selection: $model.externalDisplay) {
+                        Text("The screen with the notch").tag(false)
+                        Text("An external display").tag(true)
+                    }
                 }
                 Section("Behaviour") {
                     LabeledContent("Hide when idle") {
@@ -728,6 +732,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }.store(in: &bag)
         captionEngine.onText = { [weak self] t in self?.model.captionText = t }
         captionEngine.onNote = { [weak self] n in self?.model.captionNote = n }
+        model.$externalDisplay.dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
+            if self?.model.shown == true { self?.relayout() }
+        }.store(in: &bag)
         model.onAutoHide = { [weak self] in self?.hide() }
 
         ShortcutStore.shared.onChange = { [weak self] in self?.registerShortcuts() }
@@ -957,7 +964,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: show / hide
 
     private func targetScreen() -> NSScreen? {
-        NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main ?? NSScreen.screens.first
+        let screens = NSScreen.screens
+        let builtIn: [Bool] = screens.map { screen in
+            guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return false }
+            return CGDisplayIsBuiltin(id.uint32Value) != 0
+        }
+        guard let i = Self.screenIndex(notched: screens.map { $0.safeAreaInsets.top > 0 }, builtIn: builtIn, external: model.externalDisplay) else {
+            return NSScreen.main
+        }
+        return screens[i]
+    }
+
+    /// The screen the prompter opens on: under the notch, or, when asked, the first external display
+    /// (one with its own camera; a laptop without a notch is built in but has none). Either way it
+    /// falls back to the other kind, then the first.
+    static func screenIndex(notched: [Bool], builtIn: [Bool], external: Bool) -> Int? {
+        if external, let i = builtIn.firstIndex(of: false) { return i }
+        return notched.firstIndex(of: !external) ?? (notched.isEmpty ? nil : 0)
     }
 
     private func computeMetrics(for screen: NSScreen) -> StageMetrics {
@@ -1316,6 +1339,17 @@ enum SelfTest {
         m.memorize = 4; shares.append((0..<400).filter { m.hidden($0) }.count * 100 / 400)
         m.memorize = 0
         r["memorisePercent"] = shares.map(String.init).joined(separator: ",")
+        // which screen: the notch by default, an external display when asked, falling back either way
+        r["screenChoice"] = [
+            AppDelegate.screenIndex(notched: [false, true], builtIn: [false, true], external: false) == 1,
+            AppDelegate.screenIndex(notched: [true, false], builtIn: [true, false], external: true) == 1,
+            AppDelegate.screenIndex(notched: [true], builtIn: [true], external: true) == 0,
+            AppDelegate.screenIndex(notched: [false], builtIn: [true], external: false) == 0,
+            AppDelegate.screenIndex(notched: [], builtIn: [], external: false) == nil,
+            // a laptop without a notch, listed first, and an external display
+            AppDelegate.screenIndex(notched: [false, false], builtIn: [true, false], external: true) == 1,
+        ].allSatisfy { $0 }
+        r["screens"] = NSScreen.screens.count
         // timer target
         m.targetMinutes = 3; r["targetSeconds"] = m.targetSeconds; m.targetMinutes = 0
         // settings that change the layout
