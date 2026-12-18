@@ -9,10 +9,19 @@ extension ScriptLibrary {
         defer { UserDefaults.standard.set(chosenBefore, forKey: "selectedScript"); try? fm.removeItem(at: folder) }
         try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
         try? "Opening".write(to: folder.appendingPathComponent("Opening.txt"), atomically: true, encoding: .utf8)
-        let lib = ScriptLibrary(model: Prompter(loadFromDisk: false), directory: folder)
+        let model = Prompter(loadFromDisk: false)
+        let lib = ScriptLibrary(model: model, directory: folder)
         try? "Copied in from Finder".write(to: folder.appendingPathComponent("Closing.txt"), atomically: true, encoding: .utf8)
         let before = lib.docs.contains { $0.id == "Closing" }
         NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
-        return !before && lib.docs.contains { $0.id == "Closing" }
+        let listed = !before && lib.docs.contains { $0.id == "Closing" }
+        // the open script renamed in Finder: the library moves on to a script that exists, and does not recreate the old file
+        lib.select("Opening")
+        try? fm.moveItem(at: folder.appendingPathComponent("Opening.txt"), to: folder.appendingPathComponent("Renamed.txt"))
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+        model.script += " and more"
+        lib.flush()
+        let movedOn = lib.selected != "Opening" && !fm.fileExists(atPath: folder.appendingPathComponent("Opening.txt").path)
+        return listed && movedOn
     }
 }

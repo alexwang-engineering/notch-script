@@ -46,7 +46,17 @@ final class ScriptLibrary: ObservableObject {
         model.$script.dropFirst().sink { [weak self] text in self?.scriptChanged(text) }.store(in: &bag)
         // Scripts added, renamed or removed in Finder show up when you come back to NotchScript.
         NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
-            .sink { [weak self] _ in self?.reload() }.store(in: &bag)
+            .sink { [weak self] _ in self?.reloadFromOutside() }.store(in: &bag)
+    }
+
+    /// The open script was renamed or deleted in Finder: open another one, rather than
+    /// writing the old file back on the next keystroke.
+    private func reloadFromOutside() {
+        reload()
+        guard let sel = selected, !docs.contains(where: { $0.id == sel }),
+              !FileManager.default.fileExists(atPath: url(sel).path) else { return }
+        saveWork?.cancel(); saveWork = nil
+        if let first = docs.first { select(first.id) } else { select(create()) }
     }
 
     private func url(_ id: String) -> URL { dir.appendingPathComponent(id + ".txt") }
