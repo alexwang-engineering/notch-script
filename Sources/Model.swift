@@ -405,9 +405,9 @@ final class Prompter: ObservableObject {
     var wordTracking: Bool { voiceState == .following }
 
     /// Showing the prompter again carries on the talk timer where the script carries on;
-    /// only a script that starts from the top starts the timer from 0:00.
+    /// only a script that starts from the top, or was read to the end, starts the timer from 0:00.
     func beginShowing() {
-        if scrollY == 0 && glideTarget == nil { elapsed = 0; elapsedSeconds = 0 }
+        if (scrollY == 0 || scrollY >= maxScroll) && glideTarget == nil { elapsed = 0; elapsedSeconds = 0 }
     }
 
     func restart() { markActivity(); glideTarget = nil; glideVelocity = 0; scrollY = 0; currentToken = 0; unitPos = 0; paused = false; velocity = 0; followVelocity = 0 }

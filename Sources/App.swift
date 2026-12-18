@@ -1326,7 +1326,9 @@ enum SelfTest {
             m.beginShowing(); let kept = m.elapsedSeconds
             m.restart(); m.elapsed = 30; m.elapsedSeconds = 30
             m.beginShowing(); let fromTop = m.elapsedSeconds
-            r["reshowKeepsTimer"] = kept == 30 && fromTop == 0
+            m.nudge(by: m.maxScroll); m.elapsed = 30; m.elapsedSeconds = 30
+            m.beginShowing(); let afterEnd = m.elapsedSeconds
+            r["reshowKeepsTimer"] = kept == 30 && fromTop == 0 && afterEnd == 0
             m.elapsed = 0; m.elapsedSeconds = 0
         }
         // settings that change the layout
