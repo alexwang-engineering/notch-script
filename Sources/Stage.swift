@@ -531,7 +531,7 @@ struct TopBar: View {
             let left = model.targetSeconds - model.elapsedSeconds
             return left >= 0 ? "\(clock(left)) left" : "+\(clock(-left)) over"
         }
-        let total = model.estimatedSeconds
+        let total = model.expectedSeconds
         return total > 0 ? "\(clock(model.elapsedSeconds)) / \(clock(total))" : clock(model.elapsedSeconds)
     }
 

@@ -312,6 +312,10 @@ struct MainView: View {
                     .labelsHidden()
                 }
                 .disabled(model.voiceFollow)
+                if !model.voiceFollow && model.scrollSeconds > 0 {
+                    Text(String(format: "At this speed the script takes %d:%02d", model.scrollSeconds / 60, model.scrollSeconds % 60))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             Section("Text") {
                 Picker("Font", selection: $model.fontStyle) {
@@ -1325,6 +1329,19 @@ enum SelfTest {
         // fonts all resolve
         r["fonts"] = (0...4).map { i -> String in m.fontStyle = i; return m.nsFont.fontName }.joined(separator: " | ")
         m.fontStyle = 0
+        // at a fixed speed the time follows the scroll: half the speed, twice the time
+        m.script = String(repeating: "Words to read out loud on a line. ", count: 80)
+        m.rebuild(resetPosition: true)
+        let speedWas = m.speed
+        m.speed = 20; let at20 = m.scrollSeconds
+        m.speed = 10; let at10 = m.scrollSeconds
+        m.speed = speedWas
+        r["scrollSeconds"] = "\(at20),\(at10) words \(m.estimatedSeconds)"
+        // the progress widget's "of m:ss" is the same total as the timer pill's
+        let voiceWas = m.voiceState
+        m.voiceState = .off
+        r["widgetTotal"] = m.targetSeconds == m.elapsedSeconds + m.scrollSecondsLeft && m.targetSeconds != m.estimatedSeconds
+        m.voiceState = voiceWas
         // import: write a Word file with AppKit, read it back through the importer
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("ns-import-\(UUID().uuidString).docx")
         let doc = NSAttributedString(string: "Imported heading\n\nThe body of an imported Word file.")

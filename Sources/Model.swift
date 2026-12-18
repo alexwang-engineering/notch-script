@@ -187,6 +187,10 @@ final class Prompter: ObservableObject {
     /// how far through the script the reading line is, 0…1
     var progress: Double { maxScroll > 0 ? Double(min(max(scrollY / maxScroll, 0), 1)) : 0 }
     var estimatedSeconds: Int { Int((Double(tokens.count) / 150 * 60).rounded()) }
+    /// At a fixed speed the script takes as long as the scroll does, which can be far from the
+    /// spoken estimate: the whole script, and what is left from where the reading line is now.
+    var scrollSeconds: Int { speed > 0 ? Int((Double(maxScroll) / speed).rounded()) : 0 }
+    var scrollSecondsLeft: Int { speed > 0 ? Int((Double(max(maxScroll - scrollY, 0)) / speed).rounded()) : 0 }
     private var unitPos = 0
     private var lastSpoke: TimeInterval = 0
     private var velocity: Double = 0         // points per second, eased so starts and stops are never abrupt
@@ -371,7 +375,11 @@ final class Prompter: ObservableObject {
     func markActivity() { lastActivity = CACurrentMediaTime() }
 
     /// talk length to aim for: the target if one is set, otherwise the estimate
-    var targetSeconds: Int { targetMinutes > 0 ? Int((targetMinutes * 60).rounded()) : estimatedSeconds }
+    var targetSeconds: Int { targetMinutes > 0 ? Int((targetMinutes * 60).rounded()) : expectedSeconds }
+
+    /// How long the talk looks like taking: at a fixed speed the time so far plus what the scroll
+    /// still takes, so the two add up; following the voice, the spoken estimate.
+    var expectedSeconds: Int { voiceState == .off ? elapsedSeconds + scrollSecondsLeft : estimatedSeconds }
 
     /// Jump to the start of the previous or next section. Going back from inside a section goes to its start first.
     func jumpSection(_ dir: Int) {
