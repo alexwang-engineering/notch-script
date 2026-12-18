@@ -1304,6 +1304,7 @@ enum SelfTest {
         r["sections"] = m.sectionStarts.count
         func line() -> Int { Int((m.scrollDestination / m.lineHeight).rounded()) }
         m.jumpSection(1); let l1 = line()
+        r["importOther"] = checkImportOther()
         r["textEncodings"] = checkTextEncodings()
         m.jumpSection(1); let l2 = line()
         m.jumpSection(-1); let l3 = line()
