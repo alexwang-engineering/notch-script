@@ -182,7 +182,7 @@ final class ScriptLibrary: ObservableObject {
     @discardableResult
     func create(text: String = "", in folder: String = "") -> String {
         let id = folder.isEmpty ? UUID().uuidString : folder + "/" + UUID().uuidString
-        try? text.write(to: url(id), atomically: true, encoding: .utf8)
+        if let problem = Self.save(text, to: url(id)) { saveProblem = problem }   // a new, imported or copied script
         reload()
         return id
     }

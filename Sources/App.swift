@@ -1325,7 +1325,12 @@ enum SelfTest {
         try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
         scratch.script = "Edited after it is writable"
         lib.flush()
-        r["saveProblemLibrary"] = "\(failed),\(quietSecondTime),\(lib.saveProblem == nil)"
+        let cleared = lib.saveProblem == nil
+        try? fm.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        lib.create(text: "Imported into a read-only folder")
+        let createReported = !(lib.saveProblem ?? "").isEmpty
+        try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        r["saveProblemLibrary"] = "\(failed),\(quietSecondTime),\(cleared),\(createReported)"
         try? fm.removeItem(at: folder)
         UserDefaults.standard.set(chosenBefore, forKey: "selectedScript")
         // sections: three paragraphs separated by blank lines
