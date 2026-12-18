@@ -165,6 +165,11 @@ struct MainView: View {
             Button("Rename") { library.commitRename() }
             Button("Cancel", role: .cancel) { library.renaming = nil }
         }
+        .alert("Your script could not be saved", isPresented: Binding(get: { !(library.saveProblem ?? "").isEmpty }, set: { if !$0 { library.saveProblem = "" } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("\(library.saveProblem ?? "") Your words are still here; copy them somewhere safe. NotchScript tries again with your next change.")
+        }
     }
 
     // MARK: sidebar
@@ -1298,6 +1303,31 @@ enum SelfTest {
     /// Quick checks of the newer features, on a throw-away model state; results go into the report.
     static func featureChecks(_ m: Prompter) -> [String: Any] {
         var r: [String: Any] = [:]
+        // a failed save is reported, not lost in silence
+        let nowhere = URL(fileURLWithPath: "/nonexistent-\(UUID().uuidString)/script.txt")
+        let ok = FileManager.default.temporaryDirectory.appendingPathComponent("ns-save-\(UUID().uuidString).txt")
+        r["saveProblem"] = ScriptLibrary.save("words", to: nowhere) != nil && ScriptLibrary.save("words", to: ok) == nil
+        try? FileManager.default.removeItem(at: ok)
+        // and through the library: a folder that cannot be written to is said once, and cleared when saving works again
+        let chosenBefore = UserDefaults.standard.string(forKey: "selectedScript")
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("ns-lib-\(UUID().uuidString)", isDirectory: true)
+        let scratch = Prompter(loadFromDisk: false)
+        let lib = ScriptLibrary(model: scratch, directory: folder)
+        let fm = FileManager.default
+        try? fm.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        scratch.script = "Edited while the folder is read-only"
+        lib.flush()
+        let failed = !(lib.saveProblem ?? "").isEmpty
+        lib.saveProblem = ""                                  // as the alert's OK does
+        scratch.script = "Edited again, still read-only"
+        lib.flush()
+        let quietSecondTime = lib.saveProblem == ""
+        try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        scratch.script = "Edited after it is writable"
+        lib.flush()
+        r["saveProblemLibrary"] = "\(failed),\(quietSecondTime),\(lib.saveProblem == nil)"
+        try? fm.removeItem(at: folder)
+        UserDefaults.standard.set(chosenBefore, forKey: "selectedScript")
         // sections: three paragraphs separated by blank lines
         m.script = "One two three four.\n\nFive six seven eight.\n\nNine ten eleven twelve."
         m.rebuild(resetPosition: true)

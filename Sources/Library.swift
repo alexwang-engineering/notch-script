@@ -22,6 +22,7 @@ final class ScriptLibrary: ObservableObject {
     @Published private(set) var folders: [String] = []
     @Published var renaming: String?                   // folder being renamed
     @Published var renameText = ""
+    @Published var saveProblem: String?                // saving fails: said once ("" once seen), nil when it works again
 
     private let dir: URL
     private let model: Prompter
@@ -230,11 +231,23 @@ final class ScriptLibrary: ObservableObject {
         saveWork?.cancel()
         let target = url(id)
         let w = DispatchWorkItem { [weak self] in
-            try? text.write(to: target, atomically: true, encoding: .utf8)
-            if let self, let i = self.docs.firstIndex(where: { $0.id == id }) { self.docs[i].modified = Date() }
+            let problem = Self.save(text, to: target)
+            guard let self else { return }
+            if problem == nil { self.saveProblem = nil } else if self.saveProblem == nil { self.saveProblem = problem }
+            if problem == nil, let i = self.docs.firstIndex(where: { $0.id == id }) { self.docs[i].modified = Date() }
         }
         saveWork = w
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: w)
+    }
+
+    /// Writes a script; nil when it worked, otherwise what went wrong, in words.
+    static func save(_ text: String, to url: URL) -> String? {
+        do {
+            try text.write(to: url, atomically: true, encoding: .utf8)
+            return nil
+        } catch {
+            return (error as NSError).localizedFailureReason ?? error.localizedDescription
+        }
     }
 
     /// Writes any pending edit now (before switching scripts or quitting).
