@@ -734,8 +734,9 @@ struct NotchStage: View, Animatable {
             if model.wordTracking {
                 color = tk < model.currentToken ? dim : (tk == model.currentToken ? Self.accent : plain)
             }
+            if model.noteTokens.contains(tk) { color = plain.opacity(0.45) }
             var word = tok.text
-            if model.hidden(tk) && tk != model.currentToken {
+            if model.masked(tk) {
                 // keep the first letter and the punctuation; the rest becomes quiet dots of the same length
                 var masked = ""
                 var shownFirst = false
