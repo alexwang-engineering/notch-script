@@ -619,12 +619,16 @@ final class EditorController: NSObject {
 
     /// Edit › Find: the find bar over the script, for Find…, Find Next, Find Previous and Use Selection.
     func find(_ sender: NSMenuItem) {
+        let wasShowing = window?.isVisible == true
         show()
-        guard let w = window, let tv = Self.textView(in: w.contentView) else { NSSound.beep(); return }
-        tv.usesFindBar = true
-        tv.isIncrementalSearchingEnabled = true
-        if w.firstResponder !== tv { w.makeFirstResponder(tv) }
-        tv.performFindPanelAction(sender)
+        // a window just opened needs a moment before its text view exists, as in dictate()
+        DispatchQueue.main.asyncAfter(deadline: .now() + (wasShowing ? 0 : 0.05)) { [weak self] in
+            guard let w = self?.window, let tv = Self.textView(in: w.contentView) else { NSSound.beep(); return }
+            tv.usesFindBar = true
+            tv.isIncrementalSearchingEnabled = true
+            if w.firstResponder !== tv { w.makeFirstResponder(tv) }
+            tv.performFindPanelAction(sender)
+        }
     }
 
     private static func textView(in view: NSView?) -> NSTextView? {
