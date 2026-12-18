@@ -495,6 +495,9 @@ struct SettingsView: View {
                     Toggle("Progress widget while presenting", isOn: $model.widget)
                 }
                 Section("Behaviour") {
+                    Picker("Count-in before scrolling", selection: $model.startDelay) {
+                        Text("None").tag(0.0); Text("3 seconds").tag(3.0); Text("5 seconds").tag(5.0)
+                    }
                     LabeledContent("Hide when idle") {
                         HStack {
                             Slider(value: Binding(get: { model.autoHideSeconds }, set: { model.autoHideSeconds = ($0 / 5).rounded() * 5 }), in: 0...120).labelsHidden()
@@ -1321,6 +1324,20 @@ enum SelfTest {
         // settings that change the layout
         m.widthPt = 520; m.lineCount = 4
         r["layout"] = "\(Int(m.bodyWidth))x\(Int(m.bodyHeight)) lines \(Int(m.visibleLines))"
+        // count-in: nothing moves for the first 3 seconds from the top, then the scroll starts
+        do {
+            let was = (m.shown, m.paused, m.startDelay, m.voiceState, m.elapsed)
+            m.script = String(repeating: "Words to read out loud on a line. ", count: 80)
+            m.rebuild(resetPosition: true)
+            m.voiceState = .off; m.paused = false; m.shown = true; m.startDelay = 3; m.elapsed = 0
+            var t = CACurrentMediaTime()
+            for _ in 0..<120 { t += 1.0 / 60; m.tick(dt: 1.0 / 60, now: t) }   // 2 s
+            let still = m.scrollY == 0
+            for _ in 0..<120 { t += 1.0 / 60; m.tick(dt: 1.0 / 60, now: t) }   // 4 s
+            r["countIn"] = still && m.scrollY > 0
+            (m.shown, m.paused, m.startDelay, m.voiceState, m.elapsed) = was
+            m.restart()
+        }
         m.widthPt = 446; m.lineCount = 3
         // fonts all resolve
         r["fonts"] = (0...4).map { i -> String in m.fontStyle = i; return m.nsFont.fontName }.joined(separator: " | ")
