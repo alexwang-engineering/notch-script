@@ -198,8 +198,8 @@ final class ScriptLibrary: ObservableObject {
     var selectedFolder: String { docs.first { $0.id == selected }?.folder ?? "" }
 
     func duplicate(_ id: String) {
+        guard !keepsUnsaved() else { return }   // it saves the open script once more itself
         flush()
-        guard !keepsUnsaved() else { return }
         let text = (try? String(contentsOf: url(id), encoding: .utf8)) ?? ""
         select(create(text: text, in: docs.first { $0.id == id }?.folder ?? ""))
     }
