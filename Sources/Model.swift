@@ -95,9 +95,9 @@ enum ScriptParser {
                 } else { run.append(c) }
             }
             if !run.isEmpty { out.append(run) }
-            return out
+            return out.flatMap(numberKeys)
         }
-        return [String(kept)]
+        return numberKeys(String(kept))
     }
 
     static func units(_ tokens: [Token]) -> [MatchUnit] {
@@ -534,7 +534,9 @@ final class Prompter: ObservableObject {
         }
         guard bestJ >= 0 else { return }
         let near = bestJ >= unitPos - 1 && bestJ <= unitPos + 1
-        let strongSingle = bestRun == 1 && near && (lastKey.count >= 3 || lastKey.contains(where: ScriptParser.isCJK))
+        // a number counts like the word or character it stands for ("ten", 三 → "10", "3")
+        let strongSingle = bestRun == 1 && near
+            && (lastKey.count >= 3 || lastKey.contains(where: ScriptParser.isCJK) || lastKey.allSatisfy(\.isNumber))
         guard bestRun >= 2 || strongSingle else { return }
         markActivity()
         if bestJ + 1 < unitPos && bestRun < 3 { return }          // going back needs real evidence
