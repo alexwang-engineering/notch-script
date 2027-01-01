@@ -117,6 +117,12 @@ enum LogicCheck {
         paced.widthPt = 446; paced.speed = 40
         paced.fontSize = 44; paced.fontSize = 24
         check(abs(paced.speed - 40) < 0.5, "the pace comes back after a text size that needed more than the top speed")
+        let broken = (1...40).filter { n in
+            let times = prompter(String(repeating: "i", count: n) + " we will meet today at 10:30 and it is open 24/7 for all")
+            return times.lines.contains { $0.tokens.last.map { times.tokens[$0].text == "10:" || times.tokens[$0].text == "24/" } ?? false }
+                || times.lineOfToken.enumerated().contains { !times.lines[$1].tokens.contains($0) }
+        }
+        check(broken.isEmpty, "10:30 is not broken over two lines")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")

@@ -444,6 +444,12 @@ final class Prompter: ObservableObject {
         return same > index ? 0 : new.count - old.count
     }
 
+    /// "10:30", "24/7" and addresses are several words to the parser, but are not broken over two lines;
+    /// "well-known" and Chinese may be.
+    private static func holdsTogether(_ a: Token, _ b: Token) -> Bool {
+        !a.spaceAfter && !"-–—…".contains(a.text.last ?? "-") && !a.text.contains(where: ScriptParser.isCJK) && !b.text.contains(where: ScriptParser.isCJK)
+    }
+
     func rebuild(resetPosition: Bool) {
         layoutRevision += 1
         // scrollY was laid out with the line height of the last build, which a font change has already replaced
@@ -463,21 +469,31 @@ final class Prompter: ObservableObject {
         var map = [Int](repeating: 0, count: tokens.count)
         var start = 0
         var width: CGFloat = 0
+        var word = 0, widthAtWord: CGFloat = 0   // where the run of parts without a space between them began
         var widths: [String: CGFloat] = [:]
         shrink = [:]
         for (i, t) in tokens.enumerated() {
             let w: CGFloat   // a word is measured once per build: a long script repeats most of its words
             if let known = widths[t.text] { w = known } else { w = (t.text as NSString).size(withAttributes: attrs).width; widths[t.text] = w }
+            let joined = i > 0 && t.breaksBefore == 0 && Self.holdsTogether(tokens[i - 1], t)
             if i > start || !out.isEmpty || i > 0 {
                 if t.breaksBefore > 0 {
                     if i > start { out.append(ScriptLine(tokens: start..<i)) }
                     if t.breaksBefore > 1 { out.append(ScriptLine(tokens: i..<i)) }
                     start = i; width = 0
                 } else if width + w > textWidth && i > start {
-                    out.append(ScriptLine(tokens: start..<i))
-                    start = i; width = 0
+                    if joined && word > start {   // all of "10:30" goes to the next line
+                        out.append(ScriptLine(tokens: start..<word))
+                        for k in word..<i { map[k] = out.count }
+                        start = word; width -= widthAtWord; widthAtWord = 0
+                    }
+                    if width + w > textWidth || !joined || word == i {
+                        out.append(ScriptLine(tokens: start..<i))
+                        start = i; width = 0; word = i; widthAtWord = 0
+                    }
                 }
             }
+            if !joined { word = i; widthAtWord = width }
             if w > textWidth { shrink[i] = textWidth / w }
             map[i] = out.count
             width += Self.widthBeforeNext(t, measured: w, attrs: attrs) + (t.spaceAfter ? spaceW : 0)
