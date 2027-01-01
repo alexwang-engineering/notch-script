@@ -105,8 +105,8 @@ Opened with no script yet, the prompter says where to add one:
 | ⌃⌥C | Live captions on or off |
 
 All of them can be changed in Settings. While the prompter is showing and NotchScript is
-the active app, Space pauses, ↑ / ↓ scroll, ← / → jump sections and Esc hides it, unless a
-text field, list or other control has the keyboard.
+the active app, Space pauses, ↑ / ↓ scroll a line, Page Up / Page Down a page, Home / End go to
+the start or end, ← / → jump sections and Esc hides it, unless a text field, list or other control has the keyboard.
 
 Everything else is in the NotchScript window, the Prompter menu and the menu bar
 icon.

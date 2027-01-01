@@ -17,6 +17,8 @@ final class VoiceFollower {
     private var recognizer: SFSpeechRecognizer?
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
+    /// The language being listened for.
+    private(set) var locale: Locale?
     private var running = false
     private var tapInstalled = false
     private var smoothed: Float = 0
@@ -33,6 +35,7 @@ final class VoiceFollower {
     func start(locale: Locale) {
         guard !running else { return }
         running = true
+        self.locale = locale
         onState?(.starting)
         let gen = generation   // a quick off-and-on must not let this start's answers begin a second time
         AVCaptureDevice.requestAccess(for: .audio) { [weak self] ok in

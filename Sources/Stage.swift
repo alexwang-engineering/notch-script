@@ -515,10 +515,25 @@ struct TopBar: View {
 
     private static let grey = Color.white.opacity(0.46)
 
+    /// Where things stand in the room beside the notch, which a narrow prompter has little of: the
+    /// buttons' distances from the right edge (no settings button when there is only room for two), and the pill's start.
+    struct Arrangement: Equatable {
+        var room: CGFloat, pause: CGFloat, settings: CGFloat?, close: CGFloat = 15, home: Bool, pill: CGFloat
+        init(_ m: StageMetrics) {
+            room = m.notchH > 0 ? (m.bodyW - m.notchW) / 2 : m.bodyW / 2
+            pause = room >= 122 ? 107 : room >= 76 ? 63 : 39
+            settings = room >= 122 ? 61 : room >= 76 ? 39 : nil
+            home = room >= 84
+            pill = room >= 122 ? 37 : home ? 27 : 6
+        }
+        /// The first of the texts that fits beside the notch; none leaves the dot alone.
+        func text(_ texts: [String]) -> String { texts.first { pill + TopBar.pillWidth($0) <= room } ?? "" }
+    }
+
     private func clock(_ s: Int) -> String { String(format: "%d:%02d", s / 60, s % 60) }
 
     private var pillDot: Color {
-        if model.paused { return Color.white.opacity(0.35) }
+        if model.paused || model.heldByPointer { return Color.white.opacity(0.35) }
         if model.targetMinutes > 0 {
             let left = model.targetSeconds - model.elapsedSeconds
             if left < 0 { return Color(red: 1.0, green: 0.30, blue: 0.30) }
@@ -531,10 +546,20 @@ struct TopBar: View {
         }
     }
 
-    private var pillText: String {
+    /// What the pill says, with a shorter way to say it for a narrow prompter.
+    private var pillTexts: [String] {
+        let full = fullText
+        let short = full.hasPrefix("Speed ") ? String(full.dropFirst(6)) : full.hasPrefix("Follow My Voice") ? "Voice on"
+            : full.hasSuffix(" words/min") ? full.replacingOccurrences(of: "words/min", with: "wpm")
+            : full.hasPrefix("Section ") ? full.dropFirst(8).replacingOccurrences(of: " of ", with: "/")
+            : full.hasPrefix("Starts in ") ? String(full.dropFirst(10)) : full.contains(":") ? String(full.prefix { $0 != " " }) : full
+        return [full, short]
+    }
+
+    private var fullText: String {
         if let flash = model.flash { return flash }
         if case .denied = model.voiceState { return "Mic off" }
-        if model.paused { return "Paused" }
+        if model.paused || model.heldByPointer { return "Paused" }
         if model.countingIn { return "Starts in \(max(Int(model.startDelay) - model.elapsedSeconds, 1))" }
         if model.captions { return "Captions" }
         if model.targetMinutes > 0 {
@@ -563,10 +588,14 @@ struct TopBar: View {
         let y = m.topH / 2
         let left = m.panelSize.width / 2 - m.bodyW / 2
         let right = m.panelSize.width / 2 + m.bodyW / 2
+        let place = Arrangement(m)
+        let pillText = place.text(pillTexts)
         ZStack(alignment: .topLeading) {
-            icon("house.fill", "NotchScript window", size: 10, dim: 0.62) { model.onHome?() }
-                .position(x: left + 14, y: y)
-            HStack(spacing: 4) {
+            if place.home {
+                icon("house.fill", "NotchScript window", size: 10, dim: 0.62) { model.onHome?() }
+                    .position(x: left + 14, y: y)
+            }
+            HStack(spacing: pillText.isEmpty ? 0 : 4) {
                 Circle().fill(pillDot).frame(width: 4.5, height: 4.5)
                 Text(pillText)
                     .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
@@ -577,7 +606,7 @@ struct TopBar: View {
             .padding(.horizontal, 7).padding(.vertical, 2.5)
             .background(Capsule().fill(Color.white.opacity(0.07)))
             .fixedSize()
-            .position(x: left + 37 + pillWidth / 2, y: y)
+            .position(x: left + place.pill + Self.pillWidth(pillText) / 2, y: y)
             .animation(Motion.ui(.smooth(duration: 0.35)), value: pillText)
             .animation(Motion.ui(.easeInOut(duration: 0.3)), value: model.paused)
             Button { model.paused.toggle() } label: {
@@ -591,18 +620,20 @@ struct TopBar: View {
             .buttonStyle(.plain)
             .accessibilityLabel(model.paused ? "Resume" : "Pause")
             .animation(Motion.ui(.smooth(duration: 0.25)), value: model.paused)
-            .position(x: right - 107, y: y)
-            icon("gearshape.fill", "Settings", size: 11) { model.onSettings?() }
-                .position(x: right - 61, y: y)
+            .position(x: right - place.pause, y: y)
+            if let settings = place.settings {
+                icon("gearshape.fill", "Settings", size: 11) { model.onSettings?() }
+                    .position(x: right - settings, y: y)
+            }
             icon("xmark", "Hide the prompter", size: 10) { model.onClose?() }
-                .position(x: right - 15, y: y)
+                .position(x: right - place.close, y: y)
         }
         .frame(width: m.panelSize.width, height: m.panelSize.height, alignment: .topLeading)
     }
 
-    private var pillWidth: CGFloat {
+    static func pillWidth(_ text: String) -> CGFloat {
         let font = NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .semibold)
-        return (pillText as NSString).size(withAttributes: [.font: font]).width + 22.5
+        return (text as NSString).size(withAttributes: [.font: font]).width + 22.5
     }
 }
 
