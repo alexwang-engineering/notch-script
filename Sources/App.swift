@@ -489,7 +489,7 @@ struct PolishSheet: View {
                     Button("Try Again") { run() }.disabled(ui.polishing)
                     Button("Replace Script") {
                         if let new = ui.polished {
-                            library.saveCopy(text: model.script + "\n\n(original before polish)", folder: library.selectedFolder)
+                            library.saveCopy(text: Polisher.original(model.script), folder: library.selectedFolder)
                             model.script = new
                         }
                         ui.showPolish = false
@@ -591,7 +591,9 @@ struct SettingsView: View {
                 Section("With NotchScript in front") {
                     shortcut("Pause or resume", "Space")
                     shortcut("Scroll a line", "↑  ↓")
+                    shortcut("Scroll a page", "⇞  ⇟")
                     shortcut("Previous / next section", "←  →")
+                    shortcut("Start / end of the script", "↖  ↘")
                     shortcut("Close the prompter", "Esc")
                 }
                 Section {
@@ -676,6 +678,20 @@ final class EditorController: NSObject {
             tv.setSelectedRange(NSRange(location: (tv.string as NSString).length, length: 0))
             NSApp.sendAction(Selector(("startDictation:")), to: nil, from: self)
         }
+    }
+
+    /// Script › Remove Markdown Marks: what an import does, for a text that was pasted in. Undo brings them back.
+    func removeMarkdown() {
+        let wasShowing = window?.isVisible == true
+        show()
+        DispatchQueue.main.asyncAfter(deadline: .now() + (wasShowing ? 0 : 0.05)) { [weak self] in
+            guard let tv = Self.textView(in: self?.window?.contentView) else { NSSound.beep(); return }
+            Self.removeMarkdown(in: tv)
+        }
+    }
+
+    static func removeMarkdown(in tv: NSTextView) {
+        tv.insertText(ScriptLibrary.plainMarkdown(tv.string), replacementRange: NSRange(location: 0, length: (tv.string as NSString).length))
     }
 
     /// Edit › Find: the find bar over the script, for Find…, Find Next, Find Previous and Use Selection.
@@ -812,6 +828,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.$clicker.dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
             if self?.model.shown == true { self?.registerReadingKeys() }
         }.store(in: &bag)
+        library.$selected.dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
+            // another script, perhaps in another language, while the prompter is showing
+            guard let self, self.model.shown else { return }
+            let wanted = ScriptParser.speechLocale(for: self.model.script)
+            guard self.voice.locale?.identifier != wanted.identifier, self.model.voiceFollow, !self.model.tokens.isEmpty else { return }
+            self.voice.stop()
+            self.startVoice()
+        }.store(in: &bag)
         model.$captions.dropFirst().receive(on: RunLoop.main).sink { [weak self] on in
             guard let self else { return }
             if on && self.model.shown { self.captionEngine.start(locale: ScriptParser.speechLocale(for: self.model.script)) }
@@ -841,6 +865,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case kVK_DownArrow: self.model.glide(by: self.model.lineHeight); return nil
             case kVK_LeftArrow: self.model.jumpSection(-1); return nil
             case kVK_RightArrow: self.model.jumpSection(1); return nil
+            case kVK_PageUp: self.model.page(-1); return nil
+            case kVK_PageDown: self.model.page(1); return nil
+            case kVK_Home: self.model.glide(by: -self.model.maxScroll); return nil
+            case kVK_End: self.model.glide(by: self.model.maxScroll); return nil
             case kVK_Escape: self.hide(); return nil
             default: return e
             }
@@ -967,6 +995,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         polish.keyEquivalentModifierMask = [.command, .shift]
         polish.target = self
 
+        scriptMenu.addItem(withTitle: "Remove Markdown Marks", action: #selector(markdownAction), keyEquivalent: "").target = self
+
         let prompter = submenu("Prompter")
         prompter.delegate = self
         prompterMenu = prompter
@@ -1060,6 +1090,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch item.action {
         case #selector(duplicateAction), #selector(trashAction): return library.selected != nil
         case #selector(exportAction): return !model.script.isEmpty
+        case #selector(markdownAction): return ScriptLibrary.plainMarkdown(model.script) != model.script
         case #selector(renameFolderAction), #selector(removeFolderAction): return !library.selectedFolder.isEmpty
         default: return true
         }
@@ -1071,6 +1102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func dictateAction() { editor.dictate() }
     @objc private func polishAction() { editor.showPolish() }
+    @objc private func markdownAction() { editor.removeMarkdown() }
     @objc private func findAction(_ sender: NSMenuItem) { editor.find(sender) }
 
     /// The menu's key equivalent for a shortcut, so menus show what the person chose.
@@ -1100,13 +1132,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func voiceAction() { model.voiceFollow.toggle() }
     @objc private func ghostAction() { model.ghost.toggle() }
     @objc private func borderAction() { model.border.toggle() }
-    @objc private func fasterAction() { changeSpeed(by: 3) }
-    @objc private func slowerAction() { changeSpeed(by: -3) }
+    @objc private func fasterAction() { changeSpeed(faster: true) }
+    @objc private func slowerAction() { changeSpeed(faster: false) }
 
     /// From a shortcut or the menu, while reading: the pill says what the speed now is.
-    private func changeSpeed(by step: Double) {
-        model.speed = min(max(model.speed + step, 3), 90)
-        if model.voiceFollow { model.showFlash("Follow My Voice is on") } else { model.showFlash(Prompter.speedLabel(model.speed)) }
+    private func changeSpeed(faster: Bool) {
+        model.changeSpeed(faster: faster)
+        model.showFlash(model.voiceFollow ? "Follow My Voice is on" : model.paceLabel)
     }
     @objc private func largerAction() { model.fontSize = min(model.fontSize + 2, 44) }
     @objc private func smallerAction() { model.fontSize = max(model.fontSize - 2, 12) }
@@ -1275,6 +1307,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func hide() {
         model.shown = false
+        keepScreenOn(false)
         shownByCamera = false
         captionEngine.stop()
         widgetPanel.retire()
@@ -1303,6 +1336,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         model.tick(dt: min(max(now - lastTick, 0), 0.1), now: now)
         lastTick = now
+        keepScreenOn(model.keepsScreenOn(now: now))
+    }
+
+    private var screenOn: NSObjectProtocol?
+    private func keepScreenOn(_ on: Bool) {
+        guard on != (screenOn != nil) else { return }
+        if let held = screenOn { ProcessInfo.processInfo.endActivity(held); screenOn = nil } else {
+            screenOn = ProcessInfo.processInfo.beginActivity(options: [.idleDisplaySleepDisabled, .userInitiated], reason: "The prompter is showing")
+        }
     }
 
     private func startVoice() {

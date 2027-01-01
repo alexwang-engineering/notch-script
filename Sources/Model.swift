@@ -209,7 +209,7 @@ final class Prompter: ObservableObject {
     @Published var hovering = false
     var level: CGFloat = 0 { didSet { if live.level != level { live.level = level } } }   // eased every frame from rawLevel
     var rawLevel: CGFloat = 0
-    @Published var voiceState: VoiceState = .off { didSet { noteVoiceProblem() } }
+    @Published var voiceState: VoiceState = .off { didSet { noteVoiceProblem(); if voiceState == .following, oldValue != .following { listenFromHere() } } }
     var phase: Double = 0 { didSet { live.phase = phase } }
     var elapsed: Double = 0                       // seconds the prompter has been open
     @Published var elapsedSeconds = 0
@@ -229,6 +229,14 @@ final class Prompter: ObservableObject {
     }
 
     /// The speed as a share of the usual 20 points a second: "Speed 115%".
+    /// The pace in words, which means the same at every text size: "150 words/min".
+    var paceLabel: String {
+        guard scrollSeconds > 0, spokenWords > 0 else { return Self.speedLabel(speed) }
+        return "\(Int((Double(spokenWords) / Double(maxScroll) * speed * 60).rounded())) words/min"
+    }
+    /// One step faster or slower: the same share of the pace at every text size.
+    func changeSpeed(faster: Bool) { speed = Self.onSlider(faster ? speed * 1.15 : speed / 1.15) }
+
     static func speedLabel(_ speed: Double) -> String { "Speed \(Int((speed / 20 * 100).rounded()))%" }
     /// Rough speaking time of the whole script, at a common presentation pace of 150 words a minute.
     /// how far through the script the reading line is, 0…1
@@ -237,6 +245,8 @@ final class Prompter: ObservableObject {
     /// Only while the script scrolls on its own: Follow My Voice off, or on but starting or refused
     /// (then it scrolls at the set speed). Following the words or the speaking pace needs no count-in.
     var countingIn: Bool { voiceState != .following && voiceState != .pace && startDelay > 0 && scrollY == 0 && glideTarget == nil && elapsed < startDelay }
+    /// The pointer over the prompter holds the script still, as Pause does.
+    var heldByPointer: Bool { shown && hovering && !captions && voiceState.scrollsSteadily && !countingIn && scrollY < maxScroll }
     /// The words to say: without the [notes] and lines of nothing but marks.
     private(set) var spokenWords = 0
     var estimatedSeconds: Int { Int((Double(spokenWords) / 150 * 60).rounded()) }
@@ -297,7 +307,7 @@ final class Prompter: ObservableObject {
 
     // live captions of what the Mac is playing (the other people in a call)
     @Published var captions = false
-    @Published var captionText = ""
+    @Published var captionText = "" { didSet { if captionText != oldValue { markActivity() } } }   // captions going on are not idle
     @Published var captionNote: String?
 
     static let textColors: [(String, NSColor)] = [
@@ -428,8 +438,14 @@ final class Prompter: ObservableObject {
         let before = CGFloat(max(lines.count - 1, 0)) * builtLineHeight
         rebuild(resetPosition: false)
         guard didInit, before > 0, maxScroll > 0, before != maxScroll else { return }
-        speed = min(max(speed * Double(maxScroll / before), 3), 90)
+        // at the end of the slider the pace wanted is remembered, for when the text gets smaller again
+        let pace = wantedSpeed.flatMap { Self.onSlider($0) == speed ? $0 : nil } ?? speed
+        let wanted = pace * Double(maxScroll / before)
+        wantedSpeed = wanted
+        speed = Self.onSlider(wanted)
     }
+    private var wantedSpeed: Double?
+    private static func onSlider(_ speed: Double) -> Double { min(max(speed, 3), 90) }
 
     /// How many words further on a word stands after an edit: words added or removed above it move it.
     private static func shift(from old: [Token], to new: [Token], at index: Int) -> Int {
@@ -438,11 +454,25 @@ final class Prompter: ObservableObject {
         return same > index ? 0 : new.count - old.count
     }
 
+    /// "10:30", "24/7" and addresses are several words to the parser, but are not broken over two lines;
+    /// "well-known" and Chinese may be.
+    private static func holdsTogether(_ a: Token, _ b: Token) -> Bool {
+        !a.spaceAfter && !"-–—…".contains(a.text.last ?? "-") && !a.text.contains(where: ScriptParser.isCJK) && !b.text.contains(where: ScriptParser.isCJK)
+    }
+
+    /// The word the last build put on the reading line.
+    private var held: (scrollY: CGFloat, token: Int)?
+
     func rebuild(resetPosition: Bool) {
         layoutRevision += 1
         // scrollY was laid out with the line height of the last build, which a font change has already replaced
         let oldLine = lines.isEmpty ? 0 : Int((scrollY / max(builtLineHeight, 1)).rounded())
-        let oldToken = oldLine < lines.count ? lines[oldLine].tokens.lowerBound : 0
+        // not scrolled since the last build: the same word as then, or dragging the width would walk back a little each time
+        let oldToken = held.flatMap { $0.scrollY == scrollY && $0.token < tokens.count ? $0.token : nil } ?? (oldLine < lines.count ? lines[oldLine].tokens.lowerBound : 0)
+        // how far between two lines the text stood; on a blank line that is before the next word's line
+        let between = scrollY / max(builtLineHeight, 1) - CGFloat(oldLine) - (oldLine < lines.count && lines[oldLine].tokens.isEmpty ? 1 : 0)
+        let glideLine = glideTarget.map { Int(($0 / max(builtLineHeight, 1)).rounded()) }
+        let glideToken = glideLine.flatMap { $0 < lines.count ? lines[$0].tokens.lowerBound : nil }
         scriptIsRTL = ScriptParser.isRightToLeft(script)
         let before = tokens
         tokens = ScriptParser.tokens(script)
@@ -457,21 +487,31 @@ final class Prompter: ObservableObject {
         var map = [Int](repeating: 0, count: tokens.count)
         var start = 0
         var width: CGFloat = 0
+        var word = 0, widthAtWord: CGFloat = 0   // where the run of parts without a space between them began
         var widths: [String: CGFloat] = [:]
         shrink = [:]
         for (i, t) in tokens.enumerated() {
             let w: CGFloat   // a word is measured once per build: a long script repeats most of its words
             if let known = widths[t.text] { w = known } else { w = (t.text as NSString).size(withAttributes: attrs).width; widths[t.text] = w }
+            let joined = i > 0 && t.breaksBefore == 0 && Self.holdsTogether(tokens[i - 1], t)
             if i > start || !out.isEmpty || i > 0 {
                 if t.breaksBefore > 0 {
                     if i > start { out.append(ScriptLine(tokens: start..<i)) }
                     if t.breaksBefore > 1 { out.append(ScriptLine(tokens: i..<i)) }
                     start = i; width = 0
                 } else if width + w > textWidth && i > start {
-                    out.append(ScriptLine(tokens: start..<i))
-                    start = i; width = 0
+                    if joined && word > start {   // all of "10:30" goes to the next line
+                        out.append(ScriptLine(tokens: start..<word))
+                        for k in word..<i { map[k] = out.count }
+                        start = word; width -= widthAtWord; widthAtWord = 0
+                    }
+                    if width + w > textWidth || !joined || word == i {
+                        out.append(ScriptLine(tokens: start..<i))
+                        start = i; width = 0; word = i; widthAtWord = 0
+                    }
                 }
             }
+            if !joined { word = i; widthAtWord = width }
             if w > textWidth { shrink[i] = textWidth / w }
             map[i] = out.count
             width += Self.widthBeforeNext(t, measured: w, attrs: attrs) + (t.spaceAfter ? spaceW : 0)
@@ -485,10 +525,15 @@ final class Prompter: ObservableObject {
         for (i, l) in out.enumerated() where !l.tokens.isEmpty && (i == 0 || out[i - 1].tokens.isEmpty) { starts.append(i) }
         sectionStarts = starts
         if resetPosition || tokens.isEmpty {
-            scrollY = 0; currentToken = 0; unitPos = 0
+            scrollY = 0; currentToken = 0; unitPos = 0; held = nil
         } else {
             let tok = min(max(oldToken + moved, 0), tokens.count - 1)
-            scrollY = CGFloat(lineOfToken[tok]) * lineHeight
+            scrollY = min(max((CGFloat(lineOfToken[tok]) + between) * lineHeight, 0), maxScroll)
+            held = (scrollY, tok)
+            if let glideToken {   // a glide under way still ends at its words
+                let goal = min(max(glideToken + Self.shift(from: before, to: tokens, at: glideToken), 0), tokens.count - 1)
+                glideTarget = CGFloat(lineOfToken[goal]) * lineHeight
+            }
             currentToken = min(max(currentToken + movedWord, 0), tokens.count - 1)
             unitPos = units.firstIndex { $0.token >= currentToken } ?? 0
         }
@@ -498,6 +543,9 @@ final class Prompter: ObservableObject {
     private(set) var sectionStarts: [Int] = []
     var onAutoHide: (() -> Void)?
     private var lastActivity: TimeInterval = CACurrentMediaTime()
+    /// A talk read from the prompter has no key presses, so macOS would dim the screen in the middle of it.
+    /// Ten minutes after the last movement or word the Mac may sleep as usual.
+    func keepsScreenOn(now: TimeInterval) -> Bool { shown && now - lastActivity < 600 }
     func markActivity() { lastActivity = CACurrentMediaTime() }
 
     /// talk length to aim for: the target if one is set, otherwise the estimate
@@ -520,6 +568,7 @@ final class Prompter: ObservableObject {
             target = before.last ?? sectionStarts.first
         }
         guard let line = target else { return }
+        if sectionStarts.count > 1, let n = sectionStarts.firstIndex(of: line) { showFlash("Section \(n + 1) of \(sectionStarts.count)") }
         glideTarget = nil
         glide(by: CGFloat(line) * lineHeight - scrollY)
         velocity = 0; followVelocity = 0
@@ -562,7 +611,7 @@ final class Prompter: ObservableObject {
         elapsedSeconds = Int(elapsed)
     }
 
-    func restart() { markActivity(); freshFrom = lastHeardCount; glideTarget = nil; glideVelocity = 0; scrollY = 0; currentToken = 0; unitPos = 0; paused = false; velocity = 0; followVelocity = 0 }
+    func restart() { markActivity(); freshFrom = lastHeardCount; glideTarget = nil; glideVelocity = 0; held = nil; scrollY = 0; currentToken = 0; unitPos = 0; paused = false; velocity = 0; followVelocity = 0 }
 
     /// Back to the start while the prompter is showing: it disappears in a single frame and pours in again
     /// from the notch with the full opening, the way CueNotch replays it.
@@ -603,6 +652,14 @@ final class Prompter: ObservableObject {
                 unitPos = units.firstIndex { $0.token >= currentToken } ?? units.count
             }
         }
+    }
+
+    /// Scrolling at a speed does not keep track of the word: when the words begin to be followed, that is
+    /// from the line being read, not from the last word heard (or the first one).
+    private func listenFromHere() {
+        guard centreLine < lines.count, currentToken >= lineOfToken.count || abs(lineOfToken[currentToken] - centreLine) > 1 else { return }
+        currentToken = min(lines[centreLine].tokens.lowerBound, max(tokens.count - 1, 0))
+        unitPos = units.firstIndex { $0.token >= currentToken } ?? units.count
     }
 
     func nudge(by points: CGFloat) {
@@ -670,7 +727,7 @@ final class Prompter: ObservableObject {
             if voiceState == .pace {
                 if rawLevel > 0.10 { lastSpoke = now }
                 if now - lastSpoke < 0.45 && !paused { wanted = speed }
-            } else if !paused && !hovering && !countingIn {
+            } else if !paused && !hovering && !countingIn && !captions {   // the script waits behind the captions
                 wanted = speed
             }
             velocity += (wanted - velocity) * (1 - exp(-dt / 0.14))
@@ -689,13 +746,21 @@ final class Prompter: ObservableObject {
     /// `heard` looks at. Only for a run long enough to be meant, that stands in one place only, and was
     /// said since the text was last moved by hand.
     private func aheadMatch(_ keys: [String]) -> Int? {
+        onlyMatch(keys, in: (unitPos + 31)..<max(units.count, unitPos + 31), startingAfter: unitPos)
+    }
+
+    /// The speaker went back to say a passage again, further back than `heard` looks.
+    private func behindMatch(_ keys: [String]) -> Int? {
+        onlyMatch(keys, in: max(0, unitPos - 200)..<max(0, unitPos - 3), startingAfter: -1)
+    }
+
+    private func onlyMatch(_ keys: [String], in range: Range<Int>, startingAfter first: Int) -> Int? {
         let fresh = keys.dropFirst(freshFrom)
         let needed = fresh.suffix(6).contains { $0.contains(where: ScriptParser.isCJK) } ? 6 : 5
-        let start = unitPos + 31
-        guard fresh.count >= needed, start < units.count else { return nil }
+        guard fresh.count >= needed, !range.isEmpty else { return nil }
         let tail = Array(fresh.suffix(needed))
-        let found = (start..<units.count).filter { j in
-            j - needed + 1 > unitPos && (0..<needed).allSatisfy { units[j - $0].key == tail[needed - 1 - $0] }
+        let found = range.filter { j in
+            j - needed + 1 > first && (0..<needed).allSatisfy { units[j - $0].key == tail[needed - 1 - $0] }
         }
         return found.count == 1 ? found[0] : nil
     }
@@ -722,6 +787,12 @@ final class Prompter: ObservableObject {
             markActivity()
             unitPos = far + 1
             currentToken = unitPos < units.count ? units[unitPos].token : tokens.count
+            return
+        }
+        if bestRun < 4, let back = behindMatch(keys) {
+            markActivity()
+            unitPos = back + 1
+            currentToken = units[unitPos].token
             return
         }
         guard bestJ >= 0 else { return }

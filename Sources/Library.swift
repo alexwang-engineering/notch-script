@@ -13,11 +13,10 @@ struct ScriptDoc: Identifiable, Equatable {
     var modified: Date
     var text = ""                  // the whole script, so a search finds words anywhere in it
 
-    /// Whether a search matches: the title or any part of the text, ignoring case and accents.
+    /// Whether a search matches: every word of it is in the title or the text, in any order, ignoring case and accents.
     func matches(_ query: String) -> Bool {
-        let q = query.trimmingCharacters(in: .whitespaces)
         let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
-        return q.isEmpty || title.range(of: q, options: options) != nil || text.range(of: q, options: options) != nil
+        return query.split(whereSeparator: \.isWhitespace).allSatisfy { title.range(of: $0, options: options) != nil || text.range(of: $0, options: options) != nil }
     }
 }
 
@@ -38,7 +37,7 @@ final class ScriptLibrary: ObservableObject {
     private var bag = Set<AnyCancellable>()
     private var saveWork: DispatchWorkItem?
     private var loading = false
-    /// How far each script was read, for when you come back to it before quitting.
+    /// How far each script was read, for when you come back to it, also after quitting.
     private var places: [String: (token: Int, elapsed: Double)] = [:]
 
     init(model: Prompter, directory: URL? = nil) {
@@ -47,6 +46,7 @@ final class ScriptLibrary: ObservableObject {
             .appendingPathComponent("NotchScript/Scripts", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         reload()
+        loadPlaces()
         if docs.isEmpty {
             // first run with the library: keep whatever was in the single script from before
             let id = create(text: model.script)
@@ -61,6 +61,22 @@ final class ScriptLibrary: ObservableObject {
             .sink { [weak self] _ in self?.reloadFromOutside() }.store(in: &bag)
         NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)
             .sink { [weak self] _ in self?.noteTextOnDisk() }.store(in: &bag)
+        NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
+            .sink { [weak self] _ in self?.savePlaces() }.store(in: &bag)
+    }
+
+    private var placesFile: URL { dir.appendingPathComponent(".places.json") }
+
+    private func loadPlaces() {
+        guard let data = try? Data(contentsOf: placesFile), let saved = try? JSONDecoder().decode([String: [Double]].self, from: data) else { return }
+        for (id, p) in saved where p.count == 2 && p[0] >= 0 && p[0] < 1e9 && p[1] >= 0 && p[1] < 1e9 && docs.contains(where: { $0.id == id }) { places[id] = (Int(p[0]), p[1]) }
+    }
+
+    /// Lost places are only a nuisance, so a disk that refuses them is not reported.
+    private func savePlaces() {
+        if let selected { places[selected] = model.place }
+        let known = places.filter { place in docs.contains { $0.id == place.key } }.mapValues { [Double($0.token), $0.elapsed] }
+        try? JSONEncoder().encode(known).write(to: placesFile, options: .atomic)
     }
 
     /// The open script as it was on disk when you left NotchScript.
@@ -68,6 +84,7 @@ final class ScriptLibrary: ObservableObject {
 
     private func noteTextOnDisk() {
         flush()
+        savePlaces()
         textOnLeaving = selected.flatMap { try? String(contentsOf: url($0), encoding: .utf8) }
     }
 
@@ -94,6 +111,7 @@ final class ScriptLibrary: ObservableObject {
         if let first = docs.first { select(first.id) } else { select(create()) }
     }
 
+    var folderForTest: URL { dir }
     private func url(_ id: String) -> URL { dir.appendingPathComponent(id + ".txt") }
 
     /// Shows a script's text file in the Finder, saved first; with no script, the scripts folder itself.
@@ -179,6 +197,10 @@ final class ScriptLibrary: ObservableObject {
         guard (try? FileManager.default.moveItem(at: dir.appendingPathComponent(old, isDirectory: true), to: dir.appendingPathComponent(new, isDirectory: true))) != nil else {
             reload(); return   // not renamed: keep editing the script that is on screen, where it is
         }
+        for (id, place) in places where id.hasPrefix(old + "/") {
+            places[id] = nil
+            places[new + "/" + id.dropFirst(old.count + 1)] = place
+        }
         if let sel = selected, sel.hasPrefix(old + "/") {
             selected = new + "/" + sel.dropFirst(old.count + 1)
             UserDefaults.standard.set(selected, forKey: "selectedScript")
@@ -208,6 +230,7 @@ final class ScriptLibrary: ObservableObject {
         // A script of the same name may already be there (copied in from Finder): never replace it.
         let newID = Self.freeID(base, in: folder) { FileManager.default.fileExists(atPath: url($0).path) }
         guard (try? FileManager.default.moveItem(at: url(id), to: url(newID))) != nil else { reload(); return }
+        places[newID] = places.removeValue(forKey: id)
         if selected == id { selected = newID; UserDefaults.standard.set(newID, forKey: "selectedScript") }
         reload()
     }
@@ -243,10 +266,20 @@ final class ScriptLibrary: ObservableObject {
             if row.allSatisfy({ "|-: ".contains($0) }) { return nil }
             return row.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: ", ")
         }.joined(separator: "\n")
+        // [text][1] is a link only when the file says further down where [1] goes; "[pause][click]" are notes
+        let places = #"(?m)^[ \t]{0,3}\[[^\]^]+\]:[ \t]*<?(?:https?://|mailto:|[/#.]).*\n?"#
+        if md.range(of: places, options: .regularExpression) != nil {
+            md = md.replacingOccurrences(of: places, with: "", options: .regularExpression)
+                .replacingOccurrences(of: #"!?\[([^\]]+)\]\[[^\]]*\]"#, with: "$1", options: .regularExpression)
+        }
         let rules: [(String, String)] = [
             (#"\A---[ \t]*\n(?:[\w-]+:.*\n|[ \t]+.*\n)+---[ \t]*(?:\n|\z)"#, ""),   // title: … at the top of a notes file
             (#"(?m)^\[\^[^\]]+\]:.*\n?"#, ""), (#"\[\^[^\]]+\]"#, ""),      // [^1] footnotes
+            (#"(?m)^[ \t]*(?:```|~~~).*\n?"#, ""),                          // ``` around code
+            (#"(?<=\S)\n=+[ \t]*(?=\n|\z)"#, ""),                          // a heading underlined with ====
             (#"(?i)<br[ \t]*/?>"#, "\n"),
+            (#"<((?:https?://|mailto:)[^>\s]+)>"#, "$1"),                   // <https://…>
+            (#"(?i)</?(?:a|b|i|u|s|em|strong|sub|sup|kbd|mark|small|span|div|p|center|img|font|details|summary|h[1-6])(?:\s[^>]*)?/?>"#, ""),
             (#"(?s)<!--.*?-->"#, ""),                                       // <!-- comment -->
             (#"(?m)^([ \t]*(?:[-*+][ \t]+)?)\[[ xX]\][ \t]+"#, "$1"),       // - [ ] task
             (#"(?m)^[ \t]*([-*_])([ \t]*\1){2,}[ \t]*$"#, ""),          // --- *** ___
@@ -260,7 +293,7 @@ final class ScriptLibrary: ObservableObject {
             (#"~~(?=\S)(.+?)(?<=\S)~~"#, "$1"),                            // ~~struck~~
             (#"`([^`]*)`"#, "$1"),                                          // `code`
         ]
-        let plain = rules.reduce(md) { $0.replacingOccurrences(of: $1.0, with: $1.1, options: .regularExpression) }
+        let plain = withoutEntities(rules.reduce(md) { $0.replacingOccurrences(of: $1.0, with: $1.1, options: .regularExpression) })
         return kept.enumerated().reduce(plain) { $0.replacingOccurrences(of: stand($1.offset), with: String($1.element)) }
     }
 
@@ -292,6 +325,9 @@ final class ScriptLibrary: ObservableObject {
     /// sections with a blank line: give every paragraph its own blank line.
     static func paragraphsAsSections(_ text: String) -> String {
         text.replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\u{FFFC}", with: "")   // where a picture stood
+            // a list item comes as "\t•\tTime" or "\t1.\tTime"; only the words are read
+            .replacingOccurrences(of: #"(?m)^[ ]*\t+(?:[•◦▪■○●‣⁃·\-–—*]|\d{1,3}[.)]?|[A-Za-z][.)])\t"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: "\n", with: "\n\n")
             .replacingOccurrences(of: "\n{3,}", with: "\n\n", options: .regularExpression)
     }
@@ -322,12 +358,40 @@ final class ScriptLibrary: ObservableObject {
         for u in urls {
             let access = u.startAccessingSecurityScopedResource()
             defer { if access { u.stopAccessingSecurityScopedResource() } }
+            if folder.isEmpty, let inside = Self.filesInside(u) {
+                let id = importFolder(u.lastPathComponent, inside)
+                if let id { last = id.last; made += id.made } else { skippedImports.append(u) }
+                continue
+            }
             guard Self.looksImportable(u), let text = Self.readText(u), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { skippedImports.append(u); continue }
             last = create(text: text, in: folder)
             made += 1
         }
         if let last { select(last) }
         return made
+    }
+
+    /// The files in a folder, by name; nil for anything that is not a folder (an .rtfd is a document).
+    private static func filesInside(_ url: URL) -> [URL]? {
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isPackageKey]
+        guard let v = try? url.resourceValues(forKeys: keys), v.isDirectory == true, v.isPackage != true, url.pathExtension.lowercased() != "rtfd" else { return nil }
+        let all = (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles)) ?? []
+        return all.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+    }
+
+    /// A folder of files becomes a folder of scripts; nil when none of them could be read. What lies
+    /// beside the scripts in it (pictures, more folders) is not mentioned; a document that could not be read is.
+    private func importFolder(_ name: String, _ files: [URL]) -> (made: Int, last: String)? {
+        let texts = files.compactMap { f -> String? in
+            if Self.looksImportable(f), let text = Self.readText(f), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return text }
+            if let type = UTType(filenameExtension: f.pathExtension), Self.importTypes.contains(where: type.conforms) { skippedImports.append(f) }
+            return nil
+        }
+        guard !texts.isEmpty else { return nil }
+        let folder = folders.first { $0.compare(name, options: .caseInsensitive) == .orderedSame } ?? name
+        try? FileManager.default.createDirectory(at: dir.appendingPathComponent(folder, isDirectory: true), withIntermediateDirectories: true)
+        let ids = texts.reversed().map { create(text: $0, in: folder) }   // the newest stands first in the list
+        return (ids.count, ids[ids.count - 1])
     }
 
     func importWithPanel() {
@@ -355,6 +419,7 @@ final class ScriptLibrary: ObservableObject {
     func newScript(in folder: String = "") {
         flush()
         guard !keepsUnsaved() else { return }
+        if let selected, model.script.isEmpty { move(selected, to: folder); return }   // the open one is still new
         select(create(in: folder))
     }
 
@@ -430,10 +495,14 @@ final class ScriptLibrary: ObservableObject {
             guard trashNamed(file) else { return }
         }
         if id == selected { saveWork?.cancel() }
+        // the one that takes its place in the list opens, or the one above it
+        let list = docs.filter { [folder = docs.first { $0.id == id }?.folder] in $0.folder == folder }.map(\.id)
+        let i = list.firstIndex(of: id)
+        let near = i.flatMap { $0 + 1 < list.count ? list[$0 + 1] : $0 > 0 ? list[$0 - 1] : nil }
         reload()
         if id == selected {
             selected = nil
-            if docs.isEmpty { select(create()) } else { select(docs[0].id) }
+            if docs.isEmpty { select(create()) } else { select(docs.first { $0.id == near }?.id ?? docs[0].id) }
         }
     }
 
