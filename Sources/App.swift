@@ -1503,6 +1503,7 @@ enum SelfTest {
         m.jumpSection(1); let l1 = line()
         r["textEncodings"] = checkTextEncodings()
         m.jumpSection(1); let l2 = line()
+        r["mixedLocale"] = checkMixedLocale()
         m.jumpSection(-1); let l3 = line()
         r["sectionJumps"] = "\(l1),\(l2),\(l3)"
         // a presenter clicker page: all but one of the lines shown, and back
