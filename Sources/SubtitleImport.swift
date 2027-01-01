@@ -8,6 +8,13 @@ extension ScriptLibrary {
         return subtitleLines(raw)
     }
 
+    /// "Tom &amp; Ann&nbsp;said &#39;hi&#39;" as the characters meant.
+    static func withoutEntities(_ text: String) -> String {
+        guard text.contains("&") else { return text }
+        let names = ["nbsp": " ", "hellip": "…", "mdash": "—", "ndash": "–", "lsquo": "‘", "rsquo": "’", "ldquo": "“", "rdquo": "”", "copy": "©"]
+        return CFXMLCreateStringByUnescapingEntities(nil, text as CFString, names as CFDictionary) as String? ?? text
+    }
+
     /// Subtitle files are often saved as UTF-16 or GBK (Chinese subtitles from Windows), not UTF-8.
     static func subtitleDecode(_ data: Data) -> String? {
         if data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF]) { return String(data: data, encoding: .utf16) }
@@ -33,7 +40,7 @@ extension ScriptLibrary {
             let cleaned = spoken.map {
                 $0.replacingOccurrences(of: #"<[^>]*>|\{\\[^}]*\}"#, with: "", options: .regularExpression)
                     .trimmingCharacters(in: .whitespaces)
-            }.filter { !$0.isEmpty }
+            }.map(withoutEntities).filter { !$0.isEmpty }
             // Rolling WebVTT captions (YouTube) repeat the previous cue's line before the new one.
             let lines = rolling ? cleaned.filter { !previous.contains($0) } : cleaned
             previous = cleaned

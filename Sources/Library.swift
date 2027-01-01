@@ -270,7 +270,7 @@ final class ScriptLibrary: ObservableObject {
             (#"~~(?=\S)(.+?)(?<=\S)~~"#, "$1"),                            // ~~struck~~
             (#"`([^`]*)`"#, "$1"),                                          // `code`
         ]
-        let plain = rules.reduce(md) { $0.replacingOccurrences(of: $1.0, with: $1.1, options: .regularExpression) }
+        let plain = withoutEntities(rules.reduce(md) { $0.replacingOccurrences(of: $1.0, with: $1.1, options: .regularExpression) })
         return kept.enumerated().reduce(plain) { $0.replacingOccurrences(of: stand($1.offset), with: String($1.element)) }
     }
 

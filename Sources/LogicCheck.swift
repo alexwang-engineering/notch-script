@@ -125,6 +125,8 @@ enum LogicCheck {
         check(broken.isEmpty, "10:30 is not broken over two lines")
         check(ScriptLibrary.plainMarkdown("Title\n====\n\nSee [it][1] <b>now</b>\n```swift\nlet a\n```\n[1]: https://a.com \"A\"\n") == "Title\n\nSee it now\nlet a\n"
               && ScriptLibrary.plainMarkdown("Hi [pause][click]") == "Hi [pause][click]", "Markdown links, code marks and underlined headings")
+        check(ScriptLibrary.plainMarkdown("Tom &amp; Ann&nbsp;& 3 < 5, AT&T; &#39;ok&#39;") == "Tom & Ann & 3 < 5, AT&T; 'ok'"
+              && ScriptLibrary.subtitleLines("WEBVTT\n\n00:01.000 --> 00:02.000\nTom &amp; Ann &lt;3\n") == "Tom & Ann <3", "&amp; is read as &")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")
