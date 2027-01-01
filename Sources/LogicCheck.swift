@@ -194,6 +194,14 @@ enum LogicCheck {
         let held = pointed.heldByPointer
         pointed.voiceState = .following
         check(!free && held && !pointed.heldByPointer, "the prompter says Paused when the pointer holds it")
+        let halfRead = shelf.create(text: (0..<300).map { "word\($0)" }.joined(separator: " "))
+        shelf.select(halfRead)
+        reader.scrollY = reader.lineHeight * 7
+        NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
+        let nextDay = prompter("")
+        let reopened = ScriptLibrary(model: nextDay, directory: shelf.folderForTest)
+        reopened.select(halfRead)
+        check(nextDay.scrollY == nextDay.lineHeight * 7, "the reading place is kept after quitting")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")
