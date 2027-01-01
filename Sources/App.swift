@@ -883,11 +883,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func application(_ application: NSApplication, open urls: [URL]) {
         DispatchQueue.main.async { [self] in
             editor.show()
-            guard library.importFiles(urls) == 0 else { return }
-            let alert = NSAlert()
-            alert.messageText = "Nothing to add"
-            alert.informativeText = "NotchScript found no text it could read in \(urls.count == 1 ? "that file" : "those files")."
-            alert.runModal()
+            library.importAndReport(urls)
         }
     }
 
