@@ -244,6 +244,13 @@ final class Prompter: ObservableObject {
     /// spoken estimate: the whole script, and what is left from where the reading line is now.
     var scrollSeconds: Int { speed > 0 ? Int((Double(maxScroll) / speed).rounded()) : 0 }
     var scrollSecondsLeft: Int { speed > 0 ? Int((Double(max(maxScroll - scrollY, 0)) / speed).rounded()) : 0 }
+    /// The speed at which the script takes the target time; nil without a target, when it does already,
+    /// or when no speed on the slider would do it.
+    var speedForTarget: Double? {
+        guard targetMinutes > 0, maxScroll > 0 else { return nil }
+        let wanted = Double(maxScroll) / (targetMinutes * 60)
+        return (3...90).contains(wanted) && abs(scrollSeconds - targetSeconds) > 2 ? wanted : nil
+    }
     private var unitPos = 0
     private var lastSpoke: TimeInterval = 0
     private var velocity: Double = 0         // points per second, eased so starts and stops are never abrupt

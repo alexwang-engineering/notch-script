@@ -82,6 +82,12 @@ enum LogicCheck {
         let exported = tmp.appendingPathComponent(shelf.exportName)
         check(shelf.export(to: exported) == nil && exported.lastPathComponent == "Q1-Q2- results.txt" && (try? String(contentsOf: exported, encoding: .utf8)) == reader.script,
               "a script can be exported under its title")
+        let timed = prompter((0..<400).map { "word\($0)" }.joined(separator: " "))
+        timed.targetMinutes = 3
+        timed.speed = timed.speedForTarget ?? 0
+        let fits = abs(timed.scrollSeconds - 180) <= 2 && timed.speedForTarget == nil
+        timed.targetMinutes = 120
+        check(fits && timed.speedForTarget == nil, "the speed can be set from the target time")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")

@@ -395,6 +395,10 @@ struct MainView: View {
                 Text(model.targetMinutes > 0 ? "The timer counts down to your target and then counts how far over you are."
                                              : "Auto uses the word count at about 150 words a minute.")
                     .font(.caption).foregroundStyle(.secondary)
+                if model.scrollsAtSpeed, let speed = model.speedForTarget {
+                    Button("Scroll to Finish in \(Int(model.targetMinutes)) min") { model.speed = speed }
+                        .help("Sets the speed so that the whole script takes the target time")
+                }
             }
             Section("Practice") {
                 Picker("Memorise", selection: $model.memorize) {
