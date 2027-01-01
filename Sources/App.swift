@@ -812,6 +812,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.$clicker.dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
             if self?.model.shown == true { self?.registerReadingKeys() }
         }.store(in: &bag)
+        library.$selected.dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
+            // another script, perhaps in another language, while the prompter is showing
+            guard let self, self.model.shown else { return }
+            let wanted = ScriptParser.speechLocale(for: self.model.script)
+            guard self.voice.locale?.identifier != wanted.identifier, self.model.voiceFollow, !self.model.tokens.isEmpty else { return }
+            self.voice.stop()
+            self.startVoice()
+        }.store(in: &bag)
         model.$captions.dropFirst().receive(on: RunLoop.main).sink { [weak self] on in
             guard let self else { return }
             if on && self.model.shown { self.captionEngine.start(locale: ScriptParser.speechLocale(for: self.model.script)) }
