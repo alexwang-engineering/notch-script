@@ -1563,6 +1563,7 @@ enum SelfTest {
         ].allSatisfy { $0 }
         r["screens"] = NSScreen.screens.count
         // timer target
+        r["subtitleImport"] = checkSubtitleImport()
         m.targetMinutes = 3; r["targetSeconds"] = m.targetSeconds; m.targetMinutes = 0
         // showing again mid-script keeps the talk timer; from the top it starts again
         do {

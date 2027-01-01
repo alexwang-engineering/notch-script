@@ -240,6 +240,7 @@ final class ScriptLibrary: ObservableObject {
             let text = decode(url)
             return ["md", "markdown"].contains(ext) ? text.map(plainMarkdown) : text
         }
+        if ext == "srt" || ext == "vtt" { return subtitleText(url) }
         var opts: [NSAttributedString.DocumentReadingOptionKey: Any] = [:]
         if ext == "pdf" { return pdfText(url) }
         switch ext {
