@@ -543,6 +543,7 @@ struct SettingsView: View {
                     Text("Others in a call or recording won’t see it, where macOS allows this.")
                         .foregroundStyle(.secondary)
                 }
+                OpenAtLoginSection()
             }
             .formStyle(.grouped)
             .tabItem { Label("General", systemImage: "gearshape") }
