@@ -38,6 +38,8 @@ final class ScriptLibrary: ObservableObject {
     private var bag = Set<AnyCancellable>()
     private var saveWork: DispatchWorkItem?
     private var loading = false
+    /// How far each script was read, for when you come back to it before quitting.
+    private var places: [String: (token: Int, elapsed: Double)] = [:]
 
     init(model: Prompter, directory: URL? = nil) {
         self.model = model
@@ -347,11 +349,12 @@ final class ScriptLibrary: ObservableObject {
         guard id != selected || model.script.isEmpty else { return }
         flush()
         guard !keepsUnsaved() else { return }
+        if let selected { places[selected] = model.place }
         selected = id
         UserDefaults.standard.set(id, forKey: "selectedScript")
         loading = true
         model.script = Self.decode(url(id)) ?? ""   // not only UTF-8, or an edit would save over it as empty
-        model.restart()
+        if let place = places[id] { model.go(to: place) } else { model.restart() }
         loading = false
     }
 

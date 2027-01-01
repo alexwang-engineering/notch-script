@@ -66,6 +66,15 @@ enum LogicCheck {
         let afterAbove = atLine().contains(reading)
         edited.script += " and more at the end"
         check(afterAbove && atLine().contains(reading), "editing the script keeps the reading place")
+        let reader = prompter("")
+        let shelf = ScriptLibrary(model: reader, directory: tmp.appendingPathComponent("places"))
+        let long = shelf.create(text: (0..<300).map { "word\($0)" }.joined(separator: " ")), other = shelf.create(text: "Other")
+        shelf.select(long)
+        reader.scrollY = reader.lineHeight * 12
+        shelf.select(other)
+        let atStart = reader.scrollY == 0
+        shelf.select(long)
+        check(atStart && reader.scrollY == reader.lineHeight * 12, "each script keeps its reading place")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")

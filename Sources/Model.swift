@@ -530,6 +530,22 @@ final class Prompter: ObservableObject {
         if scrollY == 0 { elapsed = 0; elapsedSeconds = 0 }
     }
 
+    /// Where the reading has got to, to come back to later; nil at the start, and after the end.
+    var place: (token: Int, elapsed: Double)? {
+        guard scrollY > 0, scrollY < maxScroll, lines.indices.contains(centreLine) else { return nil }
+        return (lines[centreLine].tokens.lowerBound, elapsed)
+    }
+
+    func go(to place: (token: Int, elapsed: Double)) {
+        restart()
+        guard let token = tokens.indices.last.map({ min(place.token, $0) }) else { return }
+        scrollY = CGFloat(lineOfToken[token]) * lineHeight
+        currentToken = token
+        unitPos = units.firstIndex { $0.token >= token } ?? units.count
+        elapsed = place.elapsed
+        elapsedSeconds = Int(elapsed)
+    }
+
     func restart() { markActivity(); freshFrom = lastHeardCount; glideTarget = nil; glideVelocity = 0; scrollY = 0; currentToken = 0; unitPos = 0; paused = false; velocity = 0; followVelocity = 0 }
 
     /// Back to the start while the prompter is showing: it disappears in a single frame and pours in again
