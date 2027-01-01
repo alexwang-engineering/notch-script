@@ -1518,6 +1518,7 @@ enum SelfTest {
         // memorise: roughly a quarter / half / three quarters of 400 words hidden
         r["captionSettings"] = checkCaptionSettings()   // (not part of memorise: a caption note links to its Privacy pane)
         var shares: [Int] = []
+        r["polishChunksChinese"] = checkPolishChunksChinese()
         for level in 1...3 {
             m.memorize = level
             shares.append((0..<400).filter { m.hidden($0) }.count * 100 / 400)
