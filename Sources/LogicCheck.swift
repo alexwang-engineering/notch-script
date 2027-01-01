@@ -76,6 +76,8 @@ enum LogicCheck {
         shelf.select(long)
         check(atStart && reader.scrollY == reader.lineHeight * 12, "each script keeps its reading place")
         check(ScriptLibrary.plainMarkdown("| Name | Age |\n|:--|--:|\n| Ann | 3 |\n\nText[^1]<br>B \\*not\\*\n\n[^1]: a footnote\n") == "Name, Age\nAnn, 3\n\nText\nB *not*\n\n", "Markdown tables and footnotes")
+        check(["[Slide 1]\nWelcome", "# Heading\nx", "- one", "[pause]", "【开场】大家好", ""].map(ScriptLibrary.title) == ["Welcome", "Heading", "one", "[pause]", "大家好", "Untitled script"],
+              "a script is named after its first words to say")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")

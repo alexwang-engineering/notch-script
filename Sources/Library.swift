@@ -111,7 +111,13 @@ final class ScriptLibrary: ObservableObject {
     }
 
     static func title(of text: String) -> String {
-        let line = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } ?? ""
+        let all = text.prefix(4000).split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        // not "[Slide 1]" or "# ", when there are words to say
+        let words = all.lazy.map {
+            $0.replacingOccurrences(of: #"\[[^\]]*\]|【[^】]*】"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+                .replacingOccurrences(of: #"^(#{1,6}|[-*+•–—>]+)[ \t]+"#, with: "", options: .regularExpression)
+        }
+        let line = words.first { $0.contains { $0.isLetter || $0.isNumber } } ?? all.first ?? ""
         guard !line.isEmpty else { return "Untitled script" }
         return line.count > 48 ? String(line.prefix(47)) + "…" : line
     }
