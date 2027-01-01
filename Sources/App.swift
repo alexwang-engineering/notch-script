@@ -1467,6 +1467,7 @@ enum SelfTest {
         r["searchText"] = [found.matches("CAFE"), found.matches("budget"), found.matches("quarterly"), !found.matches("pizza"), found.matches(" ")]
             .allSatisfy { $0 }
         func line() -> Int { Int((m.scrollDestination / m.lineHeight).rounded()) }
+        r["importGuard"] = ScriptLibrary.checkLooksImportable()
         m.jumpSection(1); let l1 = line()
         r["textEncodings"] = checkTextEncodings()
         m.jumpSection(1); let l2 = line()
