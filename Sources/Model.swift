@@ -221,6 +221,8 @@ final class Prompter: ObservableObject {
     @Published var textColor: Int { didSet { d.set(textColor, forKey: "textColor") } }
     /// right-to-left scripts (Arabic, Hebrew, Urdu…)
     @Published var rtl: Bool { didSet { d.set(rtl, forKey: "rtl") } }
+    /// where the prompter opens: false under the notch, true on a screen without one (an external display)
+    @Published var externalDisplay: Bool { didSet { d.set(externalDisplay, forKey: "externalDisplay") } }
     /// target length of the talk in minutes; 0 uses the estimate from the word count
     @Published var targetMinutes: Double { didSet { d.set(targetMinutes, forKey: "targetMinutes") } }
     /// hide the prompter after this many seconds with nothing happening; 0 never
@@ -257,6 +259,7 @@ final class Prompter: ObservableObject {
         // the old three-size setting becomes the starting width
         d.register(defaults: ["startDelay": 0.0])
         d.register(defaults: ["widthPt": Double([380, 446, 560][min(max(d.integer(forKey: "sizePreset"), 0), 2)])])
+        d.register(defaults: ["externalDisplay": false])
         fontStyle = d.integer(forKey: "fontStyle")
         fontSize = CGFloat(d.double(forKey: "fontSize"))
         speed = d.double(forKey: "speed")
@@ -270,6 +273,7 @@ final class Prompter: ObservableObject {
         lineCount = d.integer(forKey: "lineCount")
         textColor = d.integer(forKey: "textColor")
         rtl = d.bool(forKey: "rtl")
+        externalDisplay = d.bool(forKey: "externalDisplay")
         targetMinutes = d.double(forKey: "targetMinutes")
         autoHideSeconds = d.double(forKey: "autoHideSeconds")
         cameraAutoShow = d.bool(forKey: "cameraAutoShow")
