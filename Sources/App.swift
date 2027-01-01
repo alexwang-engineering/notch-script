@@ -591,7 +591,9 @@ struct SettingsView: View {
                 Section("With NotchScript in front") {
                     shortcut("Pause or resume", "Space")
                     shortcut("Scroll a line", "↑  ↓")
+                    shortcut("Scroll a page", "⇞  ⇟")
                     shortcut("Previous / next section", "←  →")
+                    shortcut("Start / end of the script", "↖  ↘")
                     shortcut("Close the prompter", "Esc")
                 }
                 Section {
@@ -863,6 +865,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case kVK_DownArrow: self.model.glide(by: self.model.lineHeight); return nil
             case kVK_LeftArrow: self.model.jumpSection(-1); return nil
             case kVK_RightArrow: self.model.jumpSection(1); return nil
+            case kVK_PageUp: self.model.page(-1); return nil
+            case kVK_PageDown: self.model.page(1); return nil
+            case kVK_Home: self.model.glide(by: -self.model.maxScroll); return nil
+            case kVK_End: self.model.glide(by: self.model.maxScroll); return nil
             case kVK_Escape: self.hide(); return nil
             default: return e
             }
