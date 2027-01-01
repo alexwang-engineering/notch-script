@@ -223,9 +223,23 @@ final class ScriptLibrary: ObservableObject {
 
     /// Markdown as it should be read aloud: no heading marks, rules, list markers,
     /// emphasis stars or link targets. Rules become blank lines, so they still split sections.
-    static func plainMarkdown(_ md: String) -> String {
+    static func plainMarkdown(_ written: String) -> String {
+        // \\* is a star to keep: out of the rules' way until they are done
+        let kept = Array("\\`*_{}[]()#+-.!|>~")
+        func stand(_ i: Int) -> String { String(UnicodeScalar(UInt32(0xE000 + i))!) }
+        var md = written.replacingOccurrences(of: "\r\n", with: "\n")
+        for (i, c) in kept.enumerated() { md = md.replacingOccurrences(of: "\\\(c)", with: stand(i)) }
+        // | Name | Age | is read as "Name, Age"
+        md = md.components(separatedBy: "\n").compactMap { line -> String? in
+            let row = line.trimmingCharacters(in: .whitespaces)
+            guard row.count > 1, row.hasPrefix("|"), row.hasSuffix("|") else { return line }
+            if row.allSatisfy({ "|-: ".contains($0) }) { return nil }
+            return row.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: ", ")
+        }.joined(separator: "\n")
         let rules: [(String, String)] = [
             (#"\A---[ \t]*\n(?:[\w-]+:.*\n|[ \t]+.*\n)+---[ \t]*(?:\n|\z)"#, ""),   // title: … at the top of a notes file
+            (#"(?m)^\[\^[^\]]+\]:.*\n?"#, ""), (#"\[\^[^\]]+\]"#, ""),      // [^1] footnotes
+            (#"(?i)<br[ \t]*/?>"#, "\n"),
             (#"(?s)<!--.*?-->"#, ""),                                       // <!-- comment -->
             (#"(?m)^([ \t]*(?:[-*+][ \t]+)?)\[[ xX]\][ \t]+"#, "$1"),       // - [ ] task
             (#"(?m)^[ \t]*([-*_])([ \t]*\1){2,}[ \t]*$"#, ""),          // --- *** ___
@@ -239,7 +253,8 @@ final class ScriptLibrary: ObservableObject {
             (#"~~(?=\S)(.+?)(?<=\S)~~"#, "$1"),                            // ~~struck~~
             (#"`([^`]*)`"#, "$1"),                                          // `code`
         ]
-        return rules.reduce(md) { $0.replacingOccurrences(of: $1.0, with: $1.1, options: .regularExpression) }
+        let plain = rules.reduce(md) { $0.replacingOccurrences(of: $1.0, with: $1.1, options: .regularExpression) }
+        return kept.enumerated().reduce(plain) { $0.replacingOccurrences(of: stand($1.offset), with: String($1.element)) }
     }
 
     /// Reads plain text, Markdown, RTF and Word files as plain text.

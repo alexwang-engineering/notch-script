@@ -75,6 +75,7 @@ enum LogicCheck {
         let atStart = reader.scrollY == 0
         shelf.select(long)
         check(atStart && reader.scrollY == reader.lineHeight * 12, "each script keeps its reading place")
+        check(ScriptLibrary.plainMarkdown("| Name | Age |\n|:--|--:|\n| Ann | 3 |\n\nText[^1]<br>B \\*not\\*\n\n[^1]: a footnote\n") == "Name, Age\nAnn, 3\n\nText\nB *not*\n\n", "Markdown tables and footnotes")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")
