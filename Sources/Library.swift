@@ -495,10 +495,14 @@ final class ScriptLibrary: ObservableObject {
             guard trashNamed(file) else { return }
         }
         if id == selected { saveWork?.cancel() }
+        // the one that takes its place in the list opens, or the one above it
+        let list = docs.filter { [folder = docs.first { $0.id == id }?.folder] in $0.folder == folder }.map(\.id)
+        let i = list.firstIndex(of: id)
+        let near = i.flatMap { $0 + 1 < list.count ? list[$0 + 1] : $0 > 0 ? list[$0 - 1] : nil }
         reload()
         if id == selected {
             selected = nil
-            if docs.isEmpty { select(create()) } else { select(docs[0].id) }
+            if docs.isEmpty { select(create()) } else { select(docs.first { $0.id == near }?.id ?? docs[0].id) }
         }
     }
 

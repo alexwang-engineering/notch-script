@@ -234,6 +234,15 @@ enum LogicCheck {
         let emptiesBefore = shelf.docs.filter(\.text.isEmpty).count
         shelf.newScript(); shelf.newScript(); shelf.newScript()
         check(shelf.docs.filter { $0.text.isEmpty && $0.id == shelf.selected }.count == 1 && shelf.docs.filter(\.text.isEmpty).count <= emptiesBefore + 1, "New Script does not pile up empty scripts")
+        for text in ["Ann", "Ben", "Cid"] { _ = shelf.create(text: text); Thread.sleep(forTimeInterval: 0.02) }
+        shelf.reload()
+        let listed = shelf.docs.filter { $0.folder.isEmpty }
+        let trashBefore = shelf.trash
+        shelf.trash = { try FileManager.default.removeItem(at: $0) }
+        shelf.select(listed[1].id)
+        shelf.delete(listed[1].id)
+        shelf.trash = trashBefore
+        check(shelf.selected == listed[2].id, "after a script is deleted the next one in the list opens")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")
