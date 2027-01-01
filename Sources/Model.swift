@@ -183,6 +183,20 @@ final class Prompter: ObservableObject {
     var onHome: (() -> Void)?
     var onClose: (() -> Void)?
     var onSettings: (() -> Void)?
+    /// A word shown in the timer pill for a moment, such as the new speed after a shortcut.
+    @Published private(set) var flash: String?
+    private var flashWork: DispatchWorkItem?
+
+    func showFlash(_ text: String) {
+        flash = text
+        flashWork?.cancel()
+        let w = DispatchWorkItem { [weak self] in self?.flash = nil }
+        flashWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: w)
+    }
+
+    /// The speed as a share of the usual 20 points a second: "Speed 115%".
+    static func speedLabel(_ speed: Double) -> String { "Speed \(Int((speed / 20 * 100).rounded()))%" }
     /// Rough speaking time of the whole script, at a common presentation pace of 150 words a minute.
     /// how far through the script the reading line is, 0…1
     var progress: Double { maxScroll > 0 ? Double(min(max(scrollY / maxScroll, 0), 1)) : 0 }
