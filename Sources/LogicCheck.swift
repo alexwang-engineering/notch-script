@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import AppKit
 
 /// `NotchScript --check`: the parts that can be checked without showing a window, so it can run while
@@ -177,6 +178,10 @@ enum LogicCheck {
         let plain = field.string
         field.undoManager?.undo()
         check(plain == "Title\n\nHello there" && field.string == "# Title\n\n**Hello** there", "Markdown marks can be removed from a pasted script, and brought back")
+        if let kinds = Bundle.main.infoDictionary?["CFBundleDocumentTypes"] as? [[String: Any]] {   // only in the built app
+            let opens = kinds.flatMap { $0["LSItemContentTypes"] as? [String] ?? [] }.compactMap { UTType($0) }
+            check(ScriptLibrary.importTypes.allSatisfy { kind in kind.isDynamic || opens.contains { kind.conforms(to: $0) } }, "the Finder offers NotchScript for what it can import")
+        }
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")
