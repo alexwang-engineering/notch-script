@@ -1,4 +1,5 @@
 import AppKit
+import PDFKit
 
 extension ScriptLibrary {
     /// Imports, then says which files were left out and why, instead of seeming to do nothing.
@@ -12,13 +13,25 @@ extension ScriptLibrary {
         alert.runModal()
     }
 
+    /// The usual reason a file of this kind gives no text, so it is clear what to do about it.
+    private static func whyUnreadable(_ url: URL) -> String {
+        switch url.pathExtension.lowercased() {
+        case "pptx": return "No speaker notes were found in it."
+        case "pdf":
+            guard let pdf = PDFDocument(url: url) else { break }
+            return pdf.isLocked ? "It is locked with a password." : "Its pages are pictures, without text."
+        default: break
+        }
+        return "No text could be read from it."
+    }
+
     /// nil when nothing was left out.
     static func skippedMessage(_ skipped: [URL]) -> (title: String, detail: String)? {
         guard let first = skipped.first else { return nil }
         let title = skipped.count == 1 ? "“\(first.lastPathComponent)” wasn’t imported" : "\(skipped.count) files weren’t imported"
         let longest = 8   // a hundred names would push the OK button off the screen
         var lines = skipped.prefix(longest).map { url in
-            let reason = isTooLarge(url) ? "It is larger than 5 MB." : "No text could be read from it."
+            let reason = isTooLarge(url) ? "It is larger than 5 MB." : whyUnreadable(url)
             return skipped.count == 1 ? reason : "\(url.lastPathComponent): \(reason)"
         }
         if skipped.count > longest { lines.append("And \(skipped.count - longest) more.") }

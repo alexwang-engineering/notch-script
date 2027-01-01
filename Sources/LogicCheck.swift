@@ -1,3 +1,4 @@
+import PDFKit
 import UniformTypeIdentifiers
 import AppKit
 
@@ -202,6 +203,12 @@ enum LogicCheck {
         let reopened = ScriptLibrary(model: nextDay, directory: shelf.folderForTest)
         reopened.select(halfRead)
         check(nextDay.scrollY == nextDay.lineHeight * 7, "the reading place is kept after quitting")
+        let scan = tmp.appendingPathComponent("scan.pdf")
+        let blank = PDFDocument()
+        blank.insert(PDFPage(), at: 0)
+        blank.write(to: scan)
+        check(ScriptLibrary.skippedMessage([scan])?.detail == "Its pages are pictures, without text."
+              && ScriptLibrary.skippedMessage([tmp.appendingPathComponent("a.pptx")])?.detail == "No speaker notes were found in it.", "an import says why a scanned PDF or a deck without notes was left out")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")
