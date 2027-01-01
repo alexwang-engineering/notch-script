@@ -553,6 +553,7 @@ final class Prompter: ObservableObject {
             target = before.last ?? sectionStarts.first
         }
         guard let line = target else { return }
+        if sectionStarts.count > 1, let n = sectionStarts.firstIndex(of: line) { showFlash("Section \(n + 1) of \(sectionStarts.count)") }
         glideTarget = nil
         glide(by: CGFloat(line) * lineHeight - scrollY)
         velocity = 0; followVelocity = 0

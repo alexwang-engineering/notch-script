@@ -182,6 +182,11 @@ enum LogicCheck {
             let opens = kinds.flatMap { $0["LSItemContentTypes"] as? [String] ?? [] }.compactMap { UTType($0) }
             check(ScriptLibrary.importTypes.allSatisfy { kind in kind.isDynamic || opens.contains { kind.conforms(to: $0) } }, "the Finder offers NotchScript for what it can import")
         }
+        let parts = prompter("One\n\nTwo\n\nThree")
+        parts.jumpSection(1)
+        let second = parts.flash
+        parts.jumpSection(1)
+        check(second == "Section 2 of 3" && parts.flash == "Section 3 of 3", "a jump says which section it went to")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")

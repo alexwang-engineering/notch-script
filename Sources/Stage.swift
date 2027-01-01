@@ -551,6 +551,7 @@ struct TopBar: View {
         let full = fullText
         let short = full.hasPrefix("Speed ") ? String(full.dropFirst(6)) : full.hasPrefix("Follow My Voice") ? "Voice on"
             : full.hasSuffix(" words/min") ? full.replacingOccurrences(of: "words/min", with: "wpm")
+            : full.hasPrefix("Section ") ? full.dropFirst(8).replacingOccurrences(of: " of ", with: "/")
             : full.hasPrefix("Starts in ") ? String(full.dropFirst(10)) : full.contains(":") ? String(full.prefix { $0 != " " }) : full
         return [full, short]
     }
