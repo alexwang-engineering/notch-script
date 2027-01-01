@@ -331,12 +331,40 @@ final class ScriptLibrary: ObservableObject {
         for u in urls {
             let access = u.startAccessingSecurityScopedResource()
             defer { if access { u.stopAccessingSecurityScopedResource() } }
+            if folder.isEmpty, let inside = Self.filesInside(u) {
+                let id = importFolder(u.lastPathComponent, inside)
+                if let id { last = id.last; made += id.made } else { skippedImports.append(u) }
+                continue
+            }
             guard Self.looksImportable(u), let text = Self.readText(u), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { skippedImports.append(u); continue }
             last = create(text: text, in: folder)
             made += 1
         }
         if let last { select(last) }
         return made
+    }
+
+    /// The files in a folder, by name; nil for anything that is not a folder (an .rtfd is a document).
+    private static func filesInside(_ url: URL) -> [URL]? {
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isPackageKey]
+        guard let v = try? url.resourceValues(forKeys: keys), v.isDirectory == true, v.isPackage != true, url.pathExtension.lowercased() != "rtfd" else { return nil }
+        let all = (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles)) ?? []
+        return all.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+    }
+
+    /// A folder of files becomes a folder of scripts; nil when none of them could be read. What lies
+    /// beside the scripts in it (pictures, more folders) is not mentioned; a document that could not be read is.
+    private func importFolder(_ name: String, _ files: [URL]) -> (made: Int, last: String)? {
+        let texts = files.compactMap { f -> String? in
+            if Self.looksImportable(f), let text = Self.readText(f), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return text }
+            if let type = UTType(filenameExtension: f.pathExtension), Self.importTypes.contains(where: type.conforms) { skippedImports.append(f) }
+            return nil
+        }
+        guard !texts.isEmpty else { return nil }
+        let folder = folders.first { $0.compare(name, options: .caseInsensitive) == .orderedSame } ?? name
+        try? FileManager.default.createDirectory(at: dir.appendingPathComponent(folder, isDirectory: true), withIntermediateDirectories: true)
+        let ids = texts.reversed().map { create(text: $0, in: folder) }   // the newest stands first in the list
+        return (ids.count, ids[ids.count - 1])
     }
 
     func importWithPanel() {

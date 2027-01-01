@@ -129,6 +129,13 @@ enum LogicCheck {
               && ScriptLibrary.subtitleLines("WEBVTT\n\n00:01.000 --> 00:02.000\nTom &amp; Ann &lt;3\n") == "Tom & Ann <3", "&amp; is read as &")
         let found = ScriptDoc(id: "a", folder: "", title: "Quarterly budget", words: 0, modified: Date(), text: "Then the annual review")
         check(found.matches("review budget") && found.matches(" ") && !found.matches("review zebra"), "a search finds its words in any order")
+        let talks = tmp.appendingPathComponent("Talks")
+        try? FileManager.default.createDirectory(at: talks, withIntermediateDirectories: true)
+        shelf.skippedImports = []
+        for (name, text) in [("1.txt", "One"), ("2.md", "# Two"), ("3.png", "\0\0"), ("4.txt", "")] { try? text.write(to: talks.appendingPathComponent(name), atomically: true, encoding: .utf8) }
+        check(shelf.importFiles([talks]) == 2 && shelf.folders == ["Talks"] && Set(shelf.docs.filter { $0.folder == "Talks" }.map(\.title)) == ["One", "Two"] && reader.script == "One"
+              && shelf.skippedImports.map(\.lastPathComponent) == ["4.txt"],
+              "a dropped folder becomes a folder of scripts")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")
