@@ -56,7 +56,7 @@ final class CameraWatcher {
 
 /// Captions of what the Mac is playing — the other people in a call — shown in the prompter.
 /// The sound comes from ScreenCaptureKit (macOS asks once for Screen & System Audio Recording);
-/// the words come from Apple's speech recogniser, on the Mac itself when the language allows.
+/// the words come from Apple's speech recogniser, always on the Mac itself.
 final class CaptionEngine: NSObject, SCStreamOutput, SCStreamDelegate {
     static let speechOff = "Turn on Speech Recognition for NotchScript in System Settings › Privacy & Security."
     static let screenOff = "Captions need Screen & System Audio Recording for NotchScript in System Settings › Privacy & Security."
@@ -64,6 +64,14 @@ final class CaptionEngine: NSObject, SCStreamOutput, SCStreamDelegate {
     static func settings(for note: String) -> URL? {
         let pane = note == speechOff ? "Privacy_SpeechRecognition" : note == screenOff ? "Privacy_ScreenCapture" : nil
         return pane.flatMap { URL(string: "x-apple.systempreferences:com.apple.preference.security?\($0)") }
+    }
+
+    /// Only a recogniser that works on the Mac itself: what other people say in a call is never sent away.
+    static func onDeviceRecognizer(for locale: Locale) -> SFSpeechRecognizer? {
+        SFSpeechRecognizer(locale: locale).flatMap { $0.supportsOnDeviceRecognition ? $0 : nil }
+    }
+    static func notOnThisMac(_ locale: Locale) -> String {
+        "Captions in \(Locale(identifier: "en").localizedString(forIdentifier: locale.identifier) ?? locale.identifier) can’t be made on this Mac, and NotchScript doesn’t send sound anywhere else."
     }
 
     var onText: ((String) -> Void)?
@@ -92,7 +100,11 @@ final class CaptionEngine: NSObject, SCStreamOutput, SCStreamDelegate {
                     self.onNote?(Self.speechOff)
                     return
                 }
-                self.recognizer = SFSpeechRecognizer(locale: locale) ?? SFSpeechRecognizer()
+                guard let recognizer = Self.onDeviceRecognizer(for: locale) else {
+                    self.onNote?(Self.notOnThisMac(locale))
+                    return
+                }
+                self.recognizer = recognizer
                 Task { await self.startCapture() }
             }
         }
@@ -153,7 +165,7 @@ final class CaptionEngine: NSObject, SCStreamOutput, SCStreamDelegate {
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.shouldReportPartialResults = true
         req.addsPunctuation = true
-        if recognizer.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
+        req.requiresOnDeviceRecognition = true
         lock.lock(); request?.endAudio(); request = req; lock.unlock()
         task = recognizer.recognitionTask(with: req) { [weak self] result, error in
             guard let self else { return }
