@@ -325,6 +325,7 @@ final class ScriptLibrary: ObservableObject {
     /// sections with a blank line: give every paragraph its own blank line.
     static func paragraphsAsSections(_ text: String) -> String {
         text.replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\u{FFFC}", with: "")   // where a picture stood
             // a list item comes as "\t•\tTime" or "\t1.\tTime"; only the words are read
             .replacingOccurrences(of: #"(?m)^[ ]*\t+(?:[•◦▪■○●‣⁃·\-–—*]|\d{1,3}[.)]?|[A-Za-z][.)])\t"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: "\n", with: "\n\n")
