@@ -1,6 +1,8 @@
 import AppKit
 
 let args = CommandLine.arguments
+if args.contains("--check") { exit(LogicCheck.run()) }
+
 if let i = args.firstIndex(of: "--render"), i + 2 < args.count {
     _ = NSApplication.shared
     let text = (try? String(contentsOfFile: args[i + 2], encoding: .utf8)) ?? ""

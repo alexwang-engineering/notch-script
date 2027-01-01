@@ -1,0 +1,29 @@
+import AppKit
+
+/// `NotchScript --check`: the parts that can be checked without showing a window, so it can run while
+/// the Mac is in use. Prints what failed; the exit code is 1 then.
+enum LogicCheck {
+    static func run() -> Int32 {
+        var failed = 0, passed = 0
+        func check(_ ok: Bool, _ what: String) { if ok { passed += 1 } else { failed += 1; print("FAILED:", what) } }
+        let suite = "com.alexwang.notchscript.check"
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        func prompter(_ text: String) -> Prompter {
+            UserDefaults().removePersistentDomain(forName: suite)
+            let m = Prompter(loadFromDisk: false, defaults: UserDefaults(suiteName: suite) ?? .standard)
+            m.script = text
+            m.rebuild(resetPosition: true)
+            return m
+        }
+        func lines(_ m: Prompter) -> [String] {
+            m.lines.map { $0.tokens.map { m.tokens[$0].text + (m.tokens[$0].spaceAfter ? " " : "") }.joined().trimmingCharacters(in: .whitespaces) }
+        }
+
+        check(lines(prompter("- one\n- two\n\n* * *\n\n• three 🎉 four\n🎉")) == ["- one", "- two", "", "* * *", "", "• three 🎉 four", "🎉"],
+              "list marks and symbols stay on their own line")
+        // next check
+
+        print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")
+        return failed == 0 ? 0 : 1
+    }
+}

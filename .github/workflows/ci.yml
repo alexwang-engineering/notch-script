@@ -25,6 +25,9 @@ jobs:
       - name: Build the app
         run: zsh build.sh
 
+      - name: Check the logic (no window)
+        run: build/NotchScript.app/Contents/MacOS/NotchScript --check
+
       - name: Draw the prompter from the sample script
         run: |
           build/NotchScript.app/Contents/MacOS/NotchScript --render /tmp/render sample-for-preview.txt

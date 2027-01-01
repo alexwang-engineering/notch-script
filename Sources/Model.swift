@@ -40,14 +40,33 @@ enum ScriptParser {
         var out: [Token] = []
         var pendingLead = ""
         var pendingBreaks = 0
-        // gap before the first word
-        do {
-            let g = s[s.startIndex..<words[0].lowerBound]
-            pendingLead = String(g.filter { !$0.isWhitespace })
+        /// Marks with no word of their own ("- ", "•", a line of "* * *"): what stands in front of the next
+        /// word on its line goes with that word, and a line of nothing else is kept as a line.
+        func marks(_ rows: ArraySlice<Substring>, endsScript: Bool) {
+            for (k, row) in rows.enumerated() {
+                if k > 0 { pendingBreaks += 1 }
+                let mark = row.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                if k == rows.count - 1, !endsScript {
+                    pendingLead = mark + (row.last?.isWhitespace == true && !mark.isEmpty ? " " : "")
+                } else if !mark.isEmpty {
+                    out.append(Token(text: mark, spaceAfter: true, breaksBefore: pendingBreaks))
+                    pendingBreaks = 0
+                }
+            }
         }
+        marks(s[s.startIndex..<words[0].lowerBound].split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)[...], endsScript: false)
         for (i, r) in words.enumerated() {
             let gapEnd = i + 1 < words.count ? words[i + 1].lowerBound : s.endIndex
             let gap = s[r.upperBound..<gapEnd]
+            let rows = gap.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+            if rows.count > 1 {
+                let after = rows[0].split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                let trail = after.isEmpty || rows[0].first?.isWhitespace != true ? after : " " + after
+                out.append(Token(text: pendingLead + String(s[r]) + trail, spaceAfter: true, breaksBefore: pendingBreaks))
+                pendingLead = ""; pendingBreaks = 1
+                marks(rows[1...], endsScript: i + 1 == words.count)
+                continue
+            }
             var trail = ""
             var nextLead = ""
             let hasSpace = gap.contains { $0.isWhitespace }
@@ -66,10 +85,9 @@ enum ScriptParser {
                 nextLead = String(lead)
             }
             if i + 1 == words.count { trail += nextLead; nextLead = "" }
-            let breaks = gap.filter { $0.isNewline }.count
             out.append(Token(text: pendingLead + String(s[r]) + trail, spaceAfter: hasSpace, breaksBefore: pendingBreaks))
             pendingLead = nextLead
-            pendingBreaks = breaks
+            pendingBreaks = 0
         }
         return out
     }
