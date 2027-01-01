@@ -427,7 +427,7 @@ struct LinesBlock: View, Equatable {
                     NotchStage.lineText(model, i)
                         .lineLimit(1)
                         .fixedSize()
-                        .frame(width: model.textWidth, height: lh, alignment: model.rtl ? .trailing : .leading)
+                        .frame(width: model.textWidth, height: lh, alignment: .leading)   // the reading side: the layout direction already turns it round
                         // each line is drawn into its own layer once and reused while it stays in view
                         .drawingGroup()
                 }

@@ -1323,6 +1323,22 @@ enum Preview {
         for f in 0...30 { shot(String(format: "close-%02d", f), PrompterLiquid(f: CGFloat(f), closing: true, m: m)) }
     }
 
+    /// Which half of the prompter a short line stands in, from a drawing of it.
+    @MainActor static func textSide(of text: String) -> String {
+        let model = Prompter(loadFromDisk: false, defaults: UserDefaults(suiteName: "com.alexwang.notchscript.check") ?? .standard)
+        model.script = text
+        model.rtl = text.unicodeScalars.contains { (0x0590...0x08FF).contains($0.value) }
+        let r = ImageRenderer(content: ScrollingText(model: model, live: model.live, H: model.bodyHeight).background(Color.black))
+        guard let tiff = r.nsImage?.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) else { return "nothing" }
+        var left = 0, right = 0
+        for y in stride(from: 0, to: rep.pixelsHigh, by: 2) {
+            for x in stride(from: 0, to: rep.pixelsWide, by: 2) where (rep.colorAt(x: x, y: y)?.brightnessComponent ?? 0) > 0.7 {
+                if x < rep.pixelsWide / 2 { left += 1 } else { right += 1 }
+            }
+        }
+        return left == right ? "nothing" : left > right ? "left" : "right"
+    }
+
     @MainActor static func render(to dir: String, text: String) {
         let model = Prompter(loadFromDisk: false)
         model.script = text

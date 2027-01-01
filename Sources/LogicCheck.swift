@@ -30,6 +30,8 @@ enum LogicCheck {
         skipping.restart()
         skipping.heard(said)
         check(skipping.currentToken == 0, "words said before going back to the start do not pull the text ahead")
+        check(MainActor.assumeIsolated { Preview.textSide(of: "مساء الخير") } == "right" && MainActor.assumeIsolated { Preview.textSide(of: "Good evening") } == "left",
+              "right-to-left lines stand at the right edge")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")
