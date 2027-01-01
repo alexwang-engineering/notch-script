@@ -123,6 +123,8 @@ enum LogicCheck {
                 || times.lineOfToken.enumerated().contains { !times.lines[$1].tokens.contains($0) }
         }
         check(broken.isEmpty, "10:30 is not broken over two lines")
+        check(ScriptLibrary.plainMarkdown("Title\n====\n\nSee [it][1] <b>now</b>\n```swift\nlet a\n```\n[1]: https://a.com \"A\"\n") == "Title\n\nSee it now\nlet a\n"
+              && ScriptLibrary.plainMarkdown("Hi [pause][click]") == "Hi [pause][click]", "Markdown links, code marks and underlined headings")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")

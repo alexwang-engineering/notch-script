@@ -243,10 +243,20 @@ final class ScriptLibrary: ObservableObject {
             if row.allSatisfy({ "|-: ".contains($0) }) { return nil }
             return row.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: ", ")
         }.joined(separator: "\n")
+        // [text][1] is a link only when the file says further down where [1] goes; "[pause][click]" are notes
+        let places = #"(?m)^[ \t]{0,3}\[[^\]^]+\]:[ \t]*<?(?:https?://|mailto:|[/#.]).*\n?"#
+        if md.range(of: places, options: .regularExpression) != nil {
+            md = md.replacingOccurrences(of: places, with: "", options: .regularExpression)
+                .replacingOccurrences(of: #"!?\[([^\]]+)\]\[[^\]]*\]"#, with: "$1", options: .regularExpression)
+        }
         let rules: [(String, String)] = [
             (#"\A---[ \t]*\n(?:[\w-]+:.*\n|[ \t]+.*\n)+---[ \t]*(?:\n|\z)"#, ""),   // title: … at the top of a notes file
             (#"(?m)^\[\^[^\]]+\]:.*\n?"#, ""), (#"\[\^[^\]]+\]"#, ""),      // [^1] footnotes
+            (#"(?m)^[ \t]*(?:```|~~~).*\n?"#, ""),                          // ``` around code
+            (#"(?<=\S)\n=+[ \t]*(?=\n|\z)"#, ""),                          // a heading underlined with ====
             (#"(?i)<br[ \t]*/?>"#, "\n"),
+            (#"<((?:https?://|mailto:)[^>\s]+)>"#, "$1"),                   // <https://…>
+            (#"(?i)</?(?:a|b|i|u|s|em|strong|sub|sup|kbd|mark|small|span|div|p|center|img|font|details|summary|h[1-6])(?:\s[^>]*)?/?>"#, ""),
             (#"(?s)<!--.*?-->"#, ""),                                       // <!-- comment -->
             (#"(?m)^([ \t]*(?:[-*+][ \t]+)?)\[[ xX]\][ \t]+"#, "$1"),       // - [ ] task
             (#"(?m)^[ \t]*([-*_])([ \t]*\1){2,}[ \t]*$"#, ""),          // --- *** ___
