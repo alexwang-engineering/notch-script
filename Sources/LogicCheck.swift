@@ -66,6 +66,11 @@ enum LogicCheck {
         let afterAbove = atLine().contains(reading)
         edited.script += " and more at the end"
         check(afterAbove && atLine().contains(reading), "editing the script keeps the reading place")
+        let pasted = prompter("")
+        pasted.script = (0..<200).map { "word\($0)" }.joined(separator: " ")
+        let top = pasted.scrollY == 0 && pasted.currentToken == 0
+        pasted.script = "Typed in front. " + pasted.script
+        check(top && pasted.scrollY == 0 && pasted.currentToken == 0, "a script at its start stays there when words are added")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")
