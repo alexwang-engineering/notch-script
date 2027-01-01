@@ -361,6 +361,7 @@ struct MainView: View {
                             .buttonStyle(.plain)
                             .help(Prompter.textColors[i].0)
                             .accessibilityLabel(Prompter.textColors[i].0 + " text")
+                            .accessibilityAddTraits(model.textColor == i ? .isSelected : [])
                         }
                     }
                 }
