@@ -394,7 +394,7 @@ struct ScrollingText: View {
             // moved by fractions of a pixel at render time: a whole-pixel offset made the text step
             // 2-2-2-3 pixels per frame, which reads as a faint judder
             .visualEffect { content, _ in content.offset(y: dy) }
-            .environment(\.layoutDirection, model.rtl ? .rightToLeft : .leftToRight)
+            .environment(\.layoutDirection, model.readsRightToLeft ? .rightToLeft : .leftToRight)
             // (no animation on the word being read: re-animating the block several times a second kept it
             // re-rendering on whole pixels, which brought the stepping back while following a voice)
             .animation(Motion.ui(.smooth(duration: 0.35)), value: model.textColor)

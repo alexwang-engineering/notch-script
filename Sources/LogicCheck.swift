@@ -32,6 +32,7 @@ enum LogicCheck {
         check(skipping.currentToken == 0, "words said before going back to the start do not pull the text ahead")
         check(MainActor.assumeIsolated { Preview.textSide(of: "مساء الخير") } == "right" && MainActor.assumeIsolated { Preview.textSide(of: "Good evening") } == "left",
               "right-to-left lines stand at the right edge")
+        check(prompter("שלום לכולם, welcome").readsRightToLeft && !prompter("The word שלום means peace").readsRightToLeft, "the script decides the reading direction")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")

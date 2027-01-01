@@ -288,7 +288,7 @@ struct MainView: View {
                         .lineSpacing(4)
                         .scrollContentBackground(.hidden)
                         .padding(.horizontal, 16).padding(.top, 8)
-                        .environment(\.layoutDirection, model.rtl ? .rightToLeft : .leftToRight)
+                        .environment(\.layoutDirection, model.readsRightToLeft ? .rightToLeft : .leftToRight)
                     if model.script.isEmpty {
                         Text("Type, paste or dictate your script. Leave a blank line between sections.\n\nPress \(ShortcutStore.shared.combo(.toggle).display) to show it under the notch, wherever you are.")
                             .font(.body).foregroundStyle(.tertiary)
@@ -370,7 +370,8 @@ struct MainView: View {
                         }
                     }
                 }
-                Toggle("Right-to-left text", isOn: $model.rtl)
+                Toggle("Right-to-left text", isOn: Binding(get: { model.readsRightToLeft }, set: { model.rtl = $0 }))
+                    .disabled(model.scriptIsRTL)   // an Arabic or Hebrew script always does
             }
             Section("Prompter") {
                 LabeledContent("Width") {
@@ -1327,7 +1328,6 @@ enum Preview {
     @MainActor static func textSide(of text: String) -> String {
         let model = Prompter(loadFromDisk: false, defaults: UserDefaults(suiteName: "com.alexwang.notchscript.check") ?? .standard)
         model.script = text
-        model.rtl = text.unicodeScalars.contains { (0x0590...0x08FF).contains($0.value) }
         let r = ImageRenderer(content: ScrollingText(model: model, live: model.live, H: model.bodyHeight).background(Color.black))
         guard let tiff = r.nsImage?.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) else { return "nothing" }
         var left = 0, right = 0

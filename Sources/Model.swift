@@ -98,6 +98,13 @@ enum ScriptParser {
             || (0xAC00...0xD7AF).contains(u) || (0x20000...0x2A6DF).contains(u)
     }
 
+    /// Whether most of the letters at the start of a script are from a right-to-left alphabet.
+    static func isRightToLeft(_ text: String) -> Bool {
+        let letters = text.unicodeScalars.prefix(2000).filter(\.properties.isAlphabetic)
+        let rtl = letters.filter { (0x0590...0x08FF).contains($0.value) || (0xFB1D...0xFDFF).contains($0.value) || (0xFE70...0xFEFF).contains($0.value) }
+        return rtl.count * 2 > letters.count
+    }
+
     /// Lower-cased, accent-free letters and digits only. Compatibility forms count as the usual
     /// character, so "⼤" (a radical that text copied from PDFs often holds) follows "大".
     static func keys(_ text: String) -> [String] {
@@ -259,6 +266,9 @@ final class Prompter: ObservableObject {
     @Published var textColor: Int { didSet { d.set(textColor, forKey: "textColor") } }
     /// right-to-left scripts (Arabic, Hebrew, Urdu…)
     @Published var rtl: Bool { didSet { d.set(rtl, forKey: "rtl") } }
+    /// The open script is mostly Arabic, Hebrew or the like, so it reads from the right without the setting.
+    private(set) var scriptIsRTL = false
+    var readsRightToLeft: Bool { rtl || scriptIsRTL }
     /// where the prompter opens: false under the notch, true on a screen without one (an external display)
     @Published var externalDisplay: Bool { didSet { d.set(externalDisplay, forKey: "externalDisplay") } }
     /// target length of the talk in minutes; 0 uses the estimate from the word count
@@ -397,7 +407,7 @@ final class Prompter: ObservableObject {
     var styleKey: Int {
         var h = Hasher()
         h.combine(layoutRevision); h.combine(fontStyle); h.combine(fontSize); h.combine(textColor)
-        h.combine(memorize); h.combine(rtl); h.combine(wordTracking); h.combine(textWidth)
+        h.combine(memorize); h.combine(readsRightToLeft); h.combine(wordTracking); h.combine(textWidth)
         return h.finalize()
     }
 
@@ -406,6 +416,7 @@ final class Prompter: ObservableObject {
         // scrollY was laid out with the line height of the last build, which a font change has already replaced
         let oldLine = lines.isEmpty ? 0 : Int((scrollY / max(builtLineHeight, 1)).rounded())
         let oldToken = oldLine < lines.count ? lines[oldLine].tokens.lowerBound : 0
+        scriptIsRTL = ScriptParser.isRightToLeft(script)
         tokens = ScriptParser.tokens(script)
         units = ScriptParser.units(tokens)
         noteTokens = ScriptParser.noteTokens(tokens)
