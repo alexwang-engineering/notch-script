@@ -1513,6 +1513,7 @@ enum SelfTest {
         m.page(-1); let up = line()
         r["clickerPage"] = "\(down),\(up) of \(Int(m.visibleLines))"
         // memorise: roughly a quarter / half / three quarters of 400 words hidden
+        r["captionSettings"] = checkCaptionSettings()   // (not part of memorise: a caption note links to its Privacy pane)
         var shares: [Int] = []
         for level in 1...3 {
             m.memorize = level
