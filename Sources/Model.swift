@@ -297,7 +297,7 @@ final class Prompter: ObservableObject {
 
     // live captions of what the Mac is playing (the other people in a call)
     @Published var captions = false
-    @Published var captionText = ""
+    @Published var captionText = "" { didSet { if captionText != oldValue { markActivity() } } }   // captions going on are not idle
     @Published var captionNote: String?
 
     static let textColors: [(String, NSColor)] = [
@@ -703,7 +703,7 @@ final class Prompter: ObservableObject {
             if voiceState == .pace {
                 if rawLevel > 0.10 { lastSpoke = now }
                 if now - lastSpoke < 0.45 && !paused { wanted = speed }
-            } else if !paused && !hovering && !countingIn {
+            } else if !paused && !hovering && !countingIn && !captions {   // the script waits behind the captions
                 wanted = speed
             }
             velocity += (wanted - velocity) * (1 - exp(-dt / 0.14))

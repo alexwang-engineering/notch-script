@@ -156,6 +156,10 @@ enum LogicCheck {
         midway.voiceState = .following
         for i in 0..<60 { midway.tick(dt: 0.05, now: Double(i) * 0.05) }
         check(midway.centreLine >= 19 && midway.centreLine <= 21, "Follow My Voice turned on half-way goes on from there")
+        midway.voiceState = .off; midway.captions = true
+        let waiting = midway.scrollY
+        for i in 60..<120 { midway.tick(dt: 0.05, now: Double(i) * 0.05) }
+        check(abs(midway.scrollY - waiting) < 1, "the script waits while captions are shown")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")
