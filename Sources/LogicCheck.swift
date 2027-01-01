@@ -218,6 +218,14 @@ enum LogicCheck {
         let wordRead = dragged.lines[30].tokens.lowerBound
         for _ in 0..<10 { for width in [460, 500, 530, 446] as [Double] { dragged.widthPt = width } }
         check(dragged.lines[dragged.centreLine].tokens.contains(wordRead), "the place stays while the width is dragged")
+        let typedIn = prompter((0..<400).map { "word\($0)" }.joined(separator: " ") + "\n\nThe end")
+        let places = [5.4, CGFloat(typedIn.lines.count) - 2].map { line -> Bool in
+            typedIn.scrollY = typedIn.lineHeight * line
+            let y = typedIn.scrollY
+            typedIn.script += " more"
+            return abs(typedIn.scrollY - y) < 0.5
+        }
+        check(places == [true, true], "typing elsewhere in the script does not nudge the text being read")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")

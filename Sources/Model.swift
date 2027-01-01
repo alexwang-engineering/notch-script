@@ -469,6 +469,8 @@ final class Prompter: ObservableObject {
         let oldLine = lines.isEmpty ? 0 : Int((scrollY / max(builtLineHeight, 1)).rounded())
         // not scrolled since the last build: the same word as then, or dragging the width would walk back a little each time
         let oldToken = held.flatMap { $0.scrollY == scrollY && $0.token < tokens.count ? $0.token : nil } ?? (oldLine < lines.count ? lines[oldLine].tokens.lowerBound : 0)
+        // how far between two lines the text stood; on a blank line that is before the next word's line
+        let between = scrollY / max(builtLineHeight, 1) - CGFloat(oldLine) - (oldLine < lines.count && lines[oldLine].tokens.isEmpty ? 1 : 0)
         scriptIsRTL = ScriptParser.isRightToLeft(script)
         let before = tokens
         tokens = ScriptParser.tokens(script)
@@ -524,7 +526,7 @@ final class Prompter: ObservableObject {
             scrollY = 0; currentToken = 0; unitPos = 0; held = nil
         } else {
             let tok = min(max(oldToken + moved, 0), tokens.count - 1)
-            scrollY = CGFloat(lineOfToken[tok]) * lineHeight
+            scrollY = min(max((CGFloat(lineOfToken[tok]) + between) * lineHeight, 0), maxScroll)
             held = (scrollY, tok)
             currentToken = min(max(currentToken + movedWord, 0), tokens.count - 1)
             unitPos = units.firstIndex { $0.token >= currentToken } ?? 0
