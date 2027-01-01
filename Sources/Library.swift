@@ -157,7 +157,8 @@ final class ScriptLibrary: ObservableObject {
 
     static let importTypes: [UTType] = [.plainText, .utf8PlainText, .rtf, .rtfd,
                                         UTType(filenameExtension: "md") ?? .plainText,
-                                        UTType(filenameExtension: "docx") ?? .data]
+                                        UTType(filenameExtension: "docx") ?? .data,
+                                        UTType(filenameExtension: "doc") ?? .data, UTType(filenameExtension: "odt") ?? .data]
 
     /// Markdown as it should be read aloud: no heading marks, rules, list markers,
     /// emphasis stars or link targets. Rules become blank lines, so they still split sections.
@@ -186,6 +187,7 @@ final class ScriptLibrary: ObservableObject {
         switch ext {
         case "docx": opts[.documentType] = NSAttributedString.DocumentType.officeOpenXML
         case "doc": opts[.documentType] = NSAttributedString.DocumentType.docFormat
+        case "odt": opts[.documentType] = NSAttributedString.DocumentType.openDocument
         case "rtf": opts[.documentType] = NSAttributedString.DocumentType.rtf
         case "rtfd": opts[.documentType] = NSAttributedString.DocumentType.rtfd
         default: break
