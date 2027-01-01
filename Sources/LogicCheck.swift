@@ -145,6 +145,11 @@ enum LogicCheck {
         shelf.select("Speeches/" + moving)
         check(reader.scrollY == reader.lineHeight * 9, "a script keeps its reading place when it is moved or its folder renamed")
         check(prompter(Polisher.original("One two")).spokenWords == 2, "the label on the copy kept by Polish is not read aloud")
+        let onScreen = prompter("One two three")
+        let moment = CACurrentMediaTime()
+        let hiddenSleeps = !onScreen.keepsScreenOn(now: moment)
+        onScreen.shown = true; onScreen.markActivity()
+        check(hiddenSleeps && onScreen.keepsScreenOn(now: moment + 300) && !onScreen.keepsScreenOn(now: moment + 700), "the screen stays on while the prompter is read")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")

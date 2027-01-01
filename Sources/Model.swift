@@ -520,6 +520,9 @@ final class Prompter: ObservableObject {
     private(set) var sectionStarts: [Int] = []
     var onAutoHide: (() -> Void)?
     private var lastActivity: TimeInterval = CACurrentMediaTime()
+    /// A talk read from the prompter has no key presses, so macOS would dim the screen in the middle of it.
+    /// Ten minutes after the last movement or word the Mac may sleep as usual.
+    func keepsScreenOn(now: TimeInterval) -> Bool { shown && now - lastActivity < 600 }
     func markActivity() { lastActivity = CACurrentMediaTime() }
 
     /// talk length to aim for: the target if one is set, otherwise the estimate

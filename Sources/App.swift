@@ -1275,6 +1275,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func hide() {
         model.shown = false
+        keepScreenOn(false)
         shownByCamera = false
         captionEngine.stop()
         widgetPanel.retire()
@@ -1303,6 +1304,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         model.tick(dt: min(max(now - lastTick, 0), 0.1), now: now)
         lastTick = now
+        keepScreenOn(model.keepsScreenOn(now: now))
+    }
+
+    private var screenOn: NSObjectProtocol?
+    private func keepScreenOn(_ on: Bool) {
+        guard on != (screenOn != nil) else { return }
+        if let held = screenOn { ProcessInfo.processInfo.endActivity(held); screenOn = nil } else {
+            screenOn = ProcessInfo.processInfo.beginActivity(options: [.idleDisplaySleepDisabled, .userInitiated], reason: "The prompter is showing")
+        }
     }
 
     private func startVoice() {
