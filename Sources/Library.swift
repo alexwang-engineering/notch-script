@@ -166,7 +166,7 @@ final class ScriptLibrary: ObservableObject {
         case "rtfd": opts[.documentType] = NSAttributedString.DocumentType.rtfd
         default: break
         }
-        guard let text = (try? NSAttributedString(url: url, options: opts, documentAttributes: nil))?.string else { return nil }
+        guard let text = readOther(url, options: opts) else { return nil }
         return paragraphsAsSections(text)
     }
 
