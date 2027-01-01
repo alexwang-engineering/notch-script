@@ -241,6 +241,7 @@ final class ScriptLibrary: ObservableObject {
             return ["md", "markdown"].contains(ext) ? text.map(plainMarkdown) : text
         }
         var opts: [NSAttributedString.DocumentReadingOptionKey: Any] = [:]
+        if ext == "pdf" { return pdfText(url) }
         switch ext {
         case "docx": opts[.documentType] = NSAttributedString.DocumentType.officeOpenXML
         case "doc": opts[.documentType] = NSAttributedString.DocumentType.docFormat
@@ -294,9 +295,9 @@ final class ScriptLibrary: ObservableObject {
 
     func importWithPanel() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = Self.importTypes
+        panel.allowedContentTypes = Self.importTypes + [.pdf]
         panel.allowsMultipleSelection = true
-        panel.message = "Choose text, Markdown, RTF or Word files to add as scripts."
+        panel.message = "Choose text, Markdown, RTF, Word or PDF files to add as scripts."
         panel.prompt = "Import"
         if panel.runModal() == .OK { importFiles(panel.urls) }
     }

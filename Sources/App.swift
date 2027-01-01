@@ -1546,6 +1546,7 @@ enum SelfTest {
         }
         r["polishResultFits"] = checkPolishResultFits()
         m.memorize = 4; shares.append((0..<400).filter { m.hidden($0) }.count * 100 / 400)
+        r["pdfImport"] = checkPDFImport()
         m.memorize = 0
         r["memorisePercent"] = shares.map(String.init).joined(separator: ",")
         // which screen: the notch by default, an external display when asked, falling back either way
