@@ -428,8 +428,14 @@ final class Prompter: ObservableObject {
         let before = CGFloat(max(lines.count - 1, 0)) * builtLineHeight
         rebuild(resetPosition: false)
         guard didInit, before > 0, maxScroll > 0, before != maxScroll else { return }
-        speed = min(max(speed * Double(maxScroll / before), 3), 90)
+        // at the end of the slider the pace wanted is remembered, for when the text gets smaller again
+        let pace = wantedSpeed.flatMap { Self.onSlider($0) == speed ? $0 : nil } ?? speed
+        let wanted = pace * Double(maxScroll / before)
+        wantedSpeed = wanted
+        speed = Self.onSlider(wanted)
     }
+    private var wantedSpeed: Double?
+    private static func onSlider(_ speed: Double) -> Double { min(max(speed, 3), 90) }
 
     /// How many words further on a word stands after an edit: words added or removed above it move it.
     private static func shift(from old: [Token], to new: [Token], at index: Int) -> Int {

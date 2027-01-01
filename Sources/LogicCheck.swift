@@ -114,6 +114,9 @@ enum LogicCheck {
             let time = bar.text(["12:34 / 45:00", "12:34"])
             check(bar.pause + 12 <= bar.room && !time.isEmpty && bar.pill + TopBar.pillWidth(time) <= bar.room, "the timer and the buttons stand beside the notch, \(Int(width)) points wide")
         }
+        paced.widthPt = 446; paced.speed = 40
+        paced.fontSize = 44; paced.fontSize = 24
+        check(abs(paced.speed - 40) < 0.5, "the pace comes back after a text size that needed more than the top speed")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")
