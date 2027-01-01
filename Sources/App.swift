@@ -1446,6 +1446,7 @@ enum SelfTest {
         // sections: three paragraphs separated by blank lines
         r["safeMoves"] = ScriptLibrary.checkSafeMoves()
         m.script = "One two three four.\n\nFive six seven eight.\n\nNine ten eleven twelve."
+        r["pauseHoldsVoice"] = Prompter.checkPauseHoldsVoice()
         m.rebuild(resetPosition: true)
         r["sections"] = m.sectionStarts.count
         // library search looks inside the scripts, not just at their first lines
