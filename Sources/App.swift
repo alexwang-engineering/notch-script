@@ -1505,6 +1505,7 @@ enum SelfTest {
         m.jumpSection(1); let l2 = line()
         r["mixedLocale"] = checkMixedLocale()
         m.jumpSection(-1); let l3 = line()
+        r["ideographicSpace"] = checkIdeographicSpace()
         r["sectionJumps"] = "\(l1),\(l2),\(l3)"
         // a presenter clicker page: all but one of the lines shown, and back
         m.script = String(repeating: "Words to read out loud on a line. ", count: 80)
