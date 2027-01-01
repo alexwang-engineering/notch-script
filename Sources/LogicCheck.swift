@@ -55,6 +55,9 @@ enum LogicCheck {
         library.trash = { trashed = $0.lastPathComponent; try FileManager.default.removeItem(at: $0) }
         library.delete(speech)
         check(stillThere && trashed == "Q1-Q2 results.txt", "a deleted script has its title for a name in the Trash")
+        let noted = "Hello everyone [pause, look around the room] welcome back【看观众】\n* * *\n[left open"
+        let notedID = library.create(text: noted)
+        check(prompter(noted).spokenWords == 4 && library.docs.first { $0.id == notedID }?.words == 4, "notes to the speaker do not count as words to say")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")

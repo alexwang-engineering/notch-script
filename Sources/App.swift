@@ -304,8 +304,8 @@ struct MainView: View {
     }
 
     private var summary: String {
-        let n = model.tokens.count
-        guard n > 0 else { return "Empty" }
+        let n = model.spokenWords
+        guard !model.tokens.isEmpty else { return "Empty" }
         let minutes = Double(n) / 150                       // a common presentation pace
         let time = minutes < 1 ? "under a minute" : "about \(Int(minutes.rounded())) min"
         let sections = model.sectionStarts.count

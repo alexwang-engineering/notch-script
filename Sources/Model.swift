@@ -237,7 +237,9 @@ final class Prompter: ObservableObject {
     /// Only while the script scrolls on its own: Follow My Voice off, or on but starting or refused
     /// (then it scrolls at the set speed). Following the words or the speaking pace needs no count-in.
     var countingIn: Bool { voiceState != .following && voiceState != .pace && startDelay > 0 && scrollY == 0 && glideTarget == nil && elapsed < startDelay }
-    var estimatedSeconds: Int { Int((Double(tokens.count) / 150 * 60).rounded()) }
+    /// The words to say: without the [notes] and lines of nothing but marks.
+    private(set) var spokenWords = 0
+    var estimatedSeconds: Int { Int((Double(spokenWords) / 150 * 60).rounded()) }
     /// At a fixed speed the script takes as long as the scroll does, which can be far from the
     /// spoken estimate: the whole script, and what is left from where the reading line is now.
     var scrollSeconds: Int { speed > 0 ? Int((Double(maxScroll) / speed).rounded()) : 0 }
@@ -422,6 +424,7 @@ final class Prompter: ObservableObject {
         tokens = ScriptParser.tokens(script)
         units = ScriptParser.units(tokens)
         noteTokens = ScriptParser.noteTokens(tokens)
+        spokenWords = tokens.indices.filter { !noteTokens.contains($0) && tokens[$0].text.contains { $0.isLetter || $0.isNumber } }.count
         // greedy line breaking with real glyph widths
         let attrs: [NSAttributedString.Key: Any] = [.font: nsFont]
         let spaceW = (" " as NSString).size(withAttributes: attrs).width

@@ -114,7 +114,9 @@ final class ScriptLibrary: ObservableObject {
         return line.count > 48 ? String(line.prefix(47)) + "…" : line
     }
 
-    private static func wordCount(_ text: String) -> Int {
+    /// The words to say: [notes] are not counted, as in the prompter's own timer.
+    private static func wordCount(_ script: String) -> Int {
+        let text = script.replacingOccurrences(of: #"\[[^\]\n]*\]?|【[^】\n]*】?"#, with: " ", options: .regularExpression)
         var n = 0
         text.enumerateSubstrings(in: text.startIndex..<text.endIndex, options: [.byWords, .substringNotRequired]) { _, r, _, _ in
             if !text[r].allSatisfy(\.isWhitespace) { n += 1 }
