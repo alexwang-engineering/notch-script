@@ -1728,6 +1728,7 @@ enum SelfTest {
         m.speed = 20
         var report: [String: Any] = [:]
         report["checks"] = featureChecks(m)
+        report["bracketNotes"] = ScriptParser.checkBracketNotes()
         m.script = script
         m.rebuild(resetPosition: true)
         var shots = 0
