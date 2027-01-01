@@ -225,7 +225,8 @@ final class ScriptLibrary: ObservableObject {
     static let importTypes: [UTType] = [.plainText, .utf8PlainText, .rtf, .rtfd,
                                         UTType(filenameExtension: "md") ?? .plainText,
                                         UTType(filenameExtension: "docx") ?? .data,
-                                        UTType(filenameExtension: "doc") ?? .data, UTType(filenameExtension: "odt") ?? .data]
+                                        UTType(filenameExtension: "doc") ?? .data, UTType(filenameExtension: "odt") ?? .data,
+                                        .html, .pdf] + ["pptx", "srt", "vtt"].compactMap { UTType(filenameExtension: $0) }
 
     /// Markdown as it should be read aloud: no heading marks, rules, list markers,
     /// emphasis stars or link targets. Rules become blank lines, so they still split sections.
@@ -331,9 +332,9 @@ final class ScriptLibrary: ObservableObject {
 
     func importWithPanel() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = Self.importTypes + [.pdf]
+        panel.allowedContentTypes = Self.importTypes
         panel.allowsMultipleSelection = true
-        panel.message = "Choose text, Markdown, RTF, Word or PDF files to add as scripts."
+        panel.message = "Choose text, Markdown, Word, PDF, PowerPoint (its notes), subtitle or web page files to add as scripts."
         panel.prompt = "Import"
         if panel.runModal() == .OK { importAndReport(panel.urls) }
     }

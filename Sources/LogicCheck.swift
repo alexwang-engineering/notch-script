@@ -96,6 +96,7 @@ enum LogicCheck {
         check(abs(larger - usual) < 8 && abs(paced.scrollSeconds - usual) < 8, "the words pass at the same pace at another text size or width")
         check(CaptionEngine.onDeviceRecognizer(for: Locale(identifier: "xx-XX")) == nil && CaptionEngine.notOnThisMac(Locale(identifier: "el-GR")).hasPrefix("Captions in Greek"),
               "captions are made on the Mac or not at all")
+        check(Set(["srt", "vtt", "pptx", "html", "pdf", "docx"]).isSubset(of: ScriptLibrary.importTypes.flatMap { $0.tags[.filenameExtension] ?? [] }), "the Import window takes what a drop takes")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")
