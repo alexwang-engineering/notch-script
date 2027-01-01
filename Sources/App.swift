@@ -1558,6 +1558,7 @@ enum SelfTest {
         m.voiceState = voiceWas
         // import: write a Word file with AppKit, read it back through the importer
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("ns-import-\(UUID().uuidString).docx")
+        r["outsideChanges"] = ScriptLibrary.checkOutsideChanges()
         let doc = NSAttributedString(string: "Imported heading\n\nThe body of an imported Word file.")
         r["importDocOdt"] = [("doc", NSAttributedString.DocumentType.docFormat), ("odt", .openDocument)].map { ext, type -> Bool in
             let file = FileManager.default.temporaryDirectory.appendingPathComponent("ns-import-\(UUID().uuidString).\(ext)")
