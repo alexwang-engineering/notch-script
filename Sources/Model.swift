@@ -460,11 +460,15 @@ final class Prompter: ObservableObject {
         !a.spaceAfter && !"-–—…".contains(a.text.last ?? "-") && !a.text.contains(where: ScriptParser.isCJK) && !b.text.contains(where: ScriptParser.isCJK)
     }
 
+    /// The word the last build put on the reading line.
+    private var held: (scrollY: CGFloat, token: Int)?
+
     func rebuild(resetPosition: Bool) {
         layoutRevision += 1
         // scrollY was laid out with the line height of the last build, which a font change has already replaced
         let oldLine = lines.isEmpty ? 0 : Int((scrollY / max(builtLineHeight, 1)).rounded())
-        let oldToken = oldLine < lines.count ? lines[oldLine].tokens.lowerBound : 0
+        // not scrolled since the last build: the same word as then, or dragging the width would walk back a little each time
+        let oldToken = held.flatMap { $0.scrollY == scrollY && $0.token < tokens.count ? $0.token : nil } ?? (oldLine < lines.count ? lines[oldLine].tokens.lowerBound : 0)
         scriptIsRTL = ScriptParser.isRightToLeft(script)
         let before = tokens
         tokens = ScriptParser.tokens(script)
@@ -517,10 +521,11 @@ final class Prompter: ObservableObject {
         for (i, l) in out.enumerated() where !l.tokens.isEmpty && (i == 0 || out[i - 1].tokens.isEmpty) { starts.append(i) }
         sectionStarts = starts
         if resetPosition || tokens.isEmpty {
-            scrollY = 0; currentToken = 0; unitPos = 0
+            scrollY = 0; currentToken = 0; unitPos = 0; held = nil
         } else {
             let tok = min(max(oldToken + moved, 0), tokens.count - 1)
             scrollY = CGFloat(lineOfToken[tok]) * lineHeight
+            held = (scrollY, tok)
             currentToken = min(max(currentToken + movedWord, 0), tokens.count - 1)
             unitPos = units.firstIndex { $0.token >= currentToken } ?? 0
         }
@@ -598,7 +603,7 @@ final class Prompter: ObservableObject {
         elapsedSeconds = Int(elapsed)
     }
 
-    func restart() { markActivity(); freshFrom = lastHeardCount; glideTarget = nil; glideVelocity = 0; scrollY = 0; currentToken = 0; unitPos = 0; paused = false; velocity = 0; followVelocity = 0 }
+    func restart() { markActivity(); freshFrom = lastHeardCount; glideTarget = nil; glideVelocity = 0; held = nil; scrollY = 0; currentToken = 0; unitPos = 0; paused = false; velocity = 0; followVelocity = 0 }
 
     /// Back to the start while the prompter is showing: it disappears in a single frame and pours in again
     /// from the notch with the full opening, the way CueNotch replays it.

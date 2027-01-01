@@ -213,6 +213,11 @@ enum LogicCheck {
         check(ScriptLibrary.paragraphsAsSections("One\n\u{FFFC}\nTwo") == "One\n\nTwo", "a picture in a document leaves no mark in the script")
         check(ScriptLibrary.unwrapped("Good evening and thank you for the presen-\ntation which was given by a very well-\nknown speaker from a far place")
               == "Good evening and thank you for the presentation which was given by a very well-known speaker from a far place", "a word divided at the end of a PDF's line is one word")
+        let dragged = prompter((0..<400).map { "word\($0)" }.joined(separator: " "))
+        dragged.scrollY = dragged.lineHeight * 30
+        let wordRead = dragged.lines[30].tokens.lowerBound
+        for _ in 0..<10 { for width in [460, 500, 530, 446] as [Double] { dragged.widthPt = width } }
+        check(dragged.lines[dragged.centreLine].tokens.contains(wordRead), "the place stays while the width is dragged")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")
