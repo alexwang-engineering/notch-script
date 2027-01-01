@@ -88,6 +88,12 @@ enum LogicCheck {
         let fits = abs(timed.scrollSeconds - 180) <= 2 && timed.speedForTarget == nil
         timed.targetMinutes = 120
         check(fits && timed.speedForTarget == nil, "the speed can be set from the target time")
+        let paced = prompter((0..<400).map { "word\($0)" }.joined(separator: " "))
+        let usual = paced.scrollSeconds
+        paced.fontSize = 34
+        let larger = paced.scrollSeconds
+        paced.fontSize = 24; paced.widthPt = 600
+        check(abs(larger - usual) < 8 && abs(paced.scrollSeconds - usual) < 8, "the words pass at the same pace at another text size or width")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")

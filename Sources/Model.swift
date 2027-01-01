@@ -257,7 +257,7 @@ final class Prompter: ObservableObject {
     private var followVelocity: Double = 0
 
     // settings
-    @Published var fontSize: CGFloat { didSet { d.set(Double(fontSize), forKey: "fontSize"); rebuild(resetPosition: false) } }
+    @Published var fontSize: CGFloat { didSet { d.set(Double(fontSize), forKey: "fontSize"); rebuildAtSamePace() } }
     @Published var speed: Double { didSet { d.set(speed, forKey: "speed") } }               // points per second
     /// the three quick sizes in the menu; picking one sets the width
     @Published var sizePreset: Int { didSet { d.set(sizePreset, forKey: "sizePreset"); if didInit { widthPt = Double([380, 446, 560][min(max(sizePreset, 0), 2)]) } } }
@@ -269,9 +269,9 @@ final class Prompter: ObservableObject {
     @Published var glass: Bool { didSet { d.set(glass, forKey: "glass") } }
     /// a small glass panel with reading progress while the prompter is open
     @Published var widget: Bool { didSet { d.set(widget, forKey: "widget") } }
-    @Published var fontStyle: Int { didSet { d.set(fontStyle, forKey: "fontStyle"); rebuild(resetPosition: false) } }   // 0 serif, 1 sans, 2 mono, 3 italic serif, 4 rounded
+    @Published var fontStyle: Int { didSet { d.set(fontStyle, forKey: "fontStyle"); rebuildAtSamePace() } }   // 0 serif, 1 sans, 2 mono, 3 italic serif, 4 rounded
     /// width of the prompter in points, and how many lines of text it shows
-    @Published var widthPt: Double { didSet { d.set(widthPt, forKey: "widthPt"); rebuild(resetPosition: false) } }
+    @Published var widthPt: Double { didSet { d.set(widthPt, forKey: "widthPt"); rebuildAtSamePace() } }
     @Published var lineCount: Int { didSet { d.set(lineCount, forKey: "lineCount") } }
     /// 0 white, 1 green, 2 cyan, 3 yellow, 4 orange, 5 pink
     @Published var textColor: Int { didSet { d.set(textColor, forKey: "textColor") } }
@@ -420,6 +420,15 @@ final class Prompter: ObservableObject {
         h.combine(layoutRevision); h.combine(fontStyle); h.combine(fontSize); h.combine(textColor)
         h.combine(memorize); h.combine(readsRightToLeft); h.combine(wordTracking); h.combine(textWidth)
         return h.finalize()
+    }
+
+    /// Larger text or a narrower prompter makes more and higher lines of the same words: the speed
+    /// follows, so that the words still pass at the pace you chose.
+    private func rebuildAtSamePace() {
+        let before = CGFloat(max(lines.count - 1, 0)) * builtLineHeight
+        rebuild(resetPosition: false)
+        guard didInit, before > 0, maxScroll > 0, before != maxScroll else { return }
+        speed = min(max(speed * Double(maxScroll / before), 3), 90)
     }
 
     /// How many words further on a word stands after an edit: words added or removed above it move it.
