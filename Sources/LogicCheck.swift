@@ -209,6 +209,7 @@ enum LogicCheck {
         blank.write(to: scan)
         check(ScriptLibrary.skippedMessage([scan])?.detail == "Its pages are pictures, without text."
               && ScriptLibrary.skippedMessage([tmp.appendingPathComponent("a.pptx")])?.detail == "No speaker notes were found in it.", "an import says why a scanned PDF or a deck without notes was left out")
+        check(ScriptLibrary.paragraphsAsSections("Things\n\t•\tTime\n\t2.\tMoney\n\tIndented\t5") == "Things\n\nTime\n\nMoney\n\n\tIndented\t5", "list marks in a Word file are not read aloud")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")
