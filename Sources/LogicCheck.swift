@@ -136,6 +136,14 @@ enum LogicCheck {
         check(shelf.importFiles([talks]) == 2 && shelf.folders == ["Talks"] && Set(shelf.docs.filter { $0.folder == "Talks" }.map(\.title)) == ["One", "Two"] && reader.script == "One"
               && shelf.skippedImports.map(\.lastPathComponent) == ["4.txt"],
               "a dropped folder becomes a folder of scripts")
+        let moving = shelf.create(text: (0..<300).map { "word\($0)" }.joined(separator: " "))
+        shelf.select(moving)
+        reader.scrollY = reader.lineHeight * 9
+        shelf.select(other)
+        shelf.move(moving, to: "Talks")
+        shelf.renaming = "Talks"; shelf.renameText = "Speeches"; shelf.commitRename()
+        shelf.select("Speeches/" + moving)
+        check(reader.scrollY == reader.lineHeight * 9, "a script keeps its reading place when it is moved or its folder renamed")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")

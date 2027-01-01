@@ -178,6 +178,10 @@ final class ScriptLibrary: ObservableObject {
         guard (try? FileManager.default.moveItem(at: dir.appendingPathComponent(old, isDirectory: true), to: dir.appendingPathComponent(new, isDirectory: true))) != nil else {
             reload(); return   // not renamed: keep editing the script that is on screen, where it is
         }
+        for (id, place) in places where id.hasPrefix(old + "/") {
+            places[id] = nil
+            places[new + "/" + id.dropFirst(old.count + 1)] = place
+        }
         if let sel = selected, sel.hasPrefix(old + "/") {
             selected = new + "/" + sel.dropFirst(old.count + 1)
             UserDefaults.standard.set(selected, forKey: "selectedScript")
@@ -207,6 +211,7 @@ final class ScriptLibrary: ObservableObject {
         // A script of the same name may already be there (copied in from Finder): never replace it.
         let newID = Self.freeID(base, in: folder) { FileManager.default.fileExists(atPath: url($0).path) }
         guard (try? FileManager.default.moveItem(at: url(id), to: url(newID))) != nil else { reload(); return }
+        places[newID] = places.removeValue(forKey: id)
         if selected == id { selected = newID; UserDefaults.standard.set(newID, forKey: "selectedScript") }
         reload()
     }
