@@ -509,7 +509,9 @@ final class Prompter: ObservableObject {
     /// Showing the prompter again carries on the talk timer where the script carries on;
     /// only a script that starts from the top, or was read to the end, starts the timer from 0:00.
     func beginShowing() {
-        if (scrollY == 0 || scrollY >= maxScroll) && glideTarget == nil { elapsed = 0; elapsedSeconds = 0 }
+        guard glideTarget == nil else { return }
+        if scrollY > 0 && scrollY >= maxScroll { restart() }   // read to the end last time: from the top again
+        if scrollY == 0 { elapsed = 0; elapsedSeconds = 0 }
     }
 
     func restart() { markActivity(); freshFrom = lastHeardCount; glideTarget = nil; glideVelocity = 0; scrollY = 0; currentToken = 0; unitPos = 0; paused = false; velocity = 0; followVelocity = 0 }

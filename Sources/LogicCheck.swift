@@ -33,6 +33,10 @@ enum LogicCheck {
         check(MainActor.assumeIsolated { Preview.textSide(of: "مساء الخير") } == "right" && MainActor.assumeIsolated { Preview.textSide(of: "Good evening") } == "left",
               "right-to-left lines stand at the right edge")
         check(prompter("שלום לכולם, welcome").readsRightToLeft && !prompter("The word שלום means peace").readsRightToLeft, "the script decides the reading direction")
+        let finished = prompter((0..<80).map { "word\($0)" }.joined(separator: " "))
+        finished.scrollY = finished.maxScroll
+        finished.beginShowing()
+        check(finished.scrollY == 0, "a script read to the end starts at the top when it is shown again")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")
