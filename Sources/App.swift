@@ -1522,6 +1522,7 @@ enum SelfTest {
         func line() -> Int { Int((m.scrollDestination / m.lineHeight).rounded()) }
         r["importGuard"] = ScriptLibrary.checkLooksImportable()
         m.jumpSection(1); let l1 = line()
+        r["importOther"] = checkImportOther()
         r["textEncodings"] = checkTextEncodings()
         m.jumpSection(1); let l2 = line()
         r["mixedLocale"] = checkMixedLocale()
