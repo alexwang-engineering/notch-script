@@ -1580,6 +1580,7 @@ enum SelfTest {
             m.elapsed = 0; m.elapsedSeconds = 0
         }
         // settings that change the layout
+        r["importAlias"] = checkImportAlias()
         m.widthPt = 520; m.lineCount = 4
         r["layout"] = "\(Int(m.bodyWidth))x\(Int(m.bodyHeight)) lines \(Int(m.visibleLines))"
         r["countInNotIdle"] = m.checkCountInNotIdle()
