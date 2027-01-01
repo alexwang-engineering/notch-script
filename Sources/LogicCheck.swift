@@ -109,6 +109,11 @@ enum LogicCheck {
         let reached = again.currentToken
         for i in 5...11 { again.heard(Array(letters.prefix(20)) + letters[4..<i]) }
         check(reached == 20 && again.currentToken == 11, "Follow My Voice goes back with a speaker who says a passage again")
+        for width in [300, 380, 446, 560] as [CGFloat] {
+            let bar = TopBar.Arrangement(StageMetrics(notchW: 185, notchH: 32, bodyW: width, bodyH: 100))
+            let time = bar.text(["12:34 / 45:00", "12:34"])
+            check(bar.pause + 12 <= bar.room && !time.isEmpty && bar.pill + TopBar.pillWidth(time) <= bar.room, "the timer and the buttons stand beside the notch, \(Int(width)) points wide")
+        }
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")
