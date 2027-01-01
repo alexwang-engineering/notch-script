@@ -1,3 +1,5 @@
+import PDFKit
+import UniformTypeIdentifiers
 import AppKit
 
 /// `NotchScript --check`: the parts that can be checked without showing a window, so it can run while
@@ -145,6 +147,102 @@ enum LogicCheck {
         shelf.select("Speeches/" + moving)
         check(reader.scrollY == reader.lineHeight * 9, "a script keeps its reading place when it is moved or its folder renamed")
         check(prompter(Polisher.original("One two")).spokenWords == 2, "the label on the copy kept by Polish is not read aloud")
+        let onScreen = prompter("One two three")
+        let moment = CACurrentMediaTime()
+        let hiddenSleeps = !onScreen.keepsScreenOn(now: moment)
+        onScreen.shown = true; onScreen.markActivity()
+        check(hiddenSleeps && onScreen.keepsScreenOn(now: moment + 300) && !onScreen.keepsScreenOn(now: moment + 700), "the screen stays on while the prompter is read")
+        let midway = prompter((0..<400).map { "word\($0)" }.joined(separator: " "))
+        midway.shown = true
+        midway.scrollY = midway.lineHeight * 20
+        midway.voiceState = .following
+        for i in 0..<60 { midway.tick(dt: 0.05, now: Double(i) * 0.05) }
+        check(midway.centreLine >= 19 && midway.centreLine <= 21, "Follow My Voice turned on half-way goes on from there")
+        midway.voiceState = .off; midway.captions = true
+        let waiting = midway.scrollY
+        for i in 60..<120 { midway.tick(dt: 0.05, now: Double(i) * 0.05) }
+        check(abs(midway.scrollY - waiting) < 1, "the script waits while captions are shown")
+        let steps = [24, 40].map { size -> Double in
+            let m = prompter((0..<400).map { "word\($0)" }.joined(separator: " "))
+            m.fontSize = size
+            let before = Double(m.scrollSeconds)
+            m.changeSpeed(faster: true)
+            return before / Double(m.scrollSeconds)
+        }
+        check(steps.allSatisfy { abs($0 - 1.15) < 0.02 } && prompter((0..<400).map { "word\($0)" }.joined(separator: " ")).paceLabel.hasSuffix(" words/min"), "Faster is the same step at every text size")
+        let field = NSTextView(frame: NSRect(x: 0, y: 0, width: 300, height: 200))
+        let holder = NSWindow(contentRect: field.frame, styleMask: [], backing: .buffered, defer: true)   // never shown; it holds the undo
+        holder.contentView = field
+        field.allowsUndo = true
+        field.string = "# Title\n\n**Hello** there"
+        EditorController.removeMarkdown(in: field)
+        let plain = field.string
+        field.undoManager?.undo()
+        check(plain == "Title\n\nHello there" && field.string == "# Title\n\n**Hello** there", "Markdown marks can be removed from a pasted script, and brought back")
+        if let kinds = Bundle.main.infoDictionary?["CFBundleDocumentTypes"] as? [[String: Any]] {   // only in the built app
+            let opens = kinds.flatMap { $0["LSItemContentTypes"] as? [String] ?? [] }.compactMap { UTType($0) }
+            check(ScriptLibrary.importTypes.allSatisfy { kind in kind.isDynamic || opens.contains { kind.conforms(to: $0) } }, "the Finder offers NotchScript for what it can import")
+        }
+        let parts = prompter("One\n\nTwo\n\nThree")
+        parts.jumpSection(1)
+        let second = parts.flash
+        parts.jumpSection(1)
+        check(second == "Section 2 of 3" && parts.flash == "Section 3 of 3", "a jump says which section it went to")
+        let pointed = prompter((0..<400).map { "word\($0)" }.joined(separator: " "))
+        pointed.shown = true
+        let free = pointed.heldByPointer
+        pointed.hovering = true
+        let held = pointed.heldByPointer
+        pointed.voiceState = .following
+        check(!free && held && !pointed.heldByPointer, "the prompter says Paused when the pointer holds it")
+        let halfRead = shelf.create(text: (0..<300).map { "word\($0)" }.joined(separator: " "))
+        shelf.select(halfRead)
+        reader.scrollY = reader.lineHeight * 7
+        NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
+        let nextDay = prompter("")
+        let reopened = ScriptLibrary(model: nextDay, directory: shelf.folderForTest)
+        reopened.select(halfRead)
+        check(nextDay.scrollY == nextDay.lineHeight * 7, "the reading place is kept after quitting")
+        let scan = tmp.appendingPathComponent("scan.pdf")
+        let blank = PDFDocument()
+        blank.insert(PDFPage(), at: 0)
+        blank.write(to: scan)
+        check(ScriptLibrary.skippedMessage([scan])?.detail == "Its pages are pictures, without text."
+              && ScriptLibrary.skippedMessage([tmp.appendingPathComponent("a.pptx")])?.detail == "No speaker notes were found in it.", "an import says why a scanned PDF or a deck without notes was left out")
+        check(ScriptLibrary.paragraphsAsSections("Things\n\t•\tTime\n\t2.\tMoney\n\tIndented\t5") == "Things\n\nTime\n\nMoney\n\n\tIndented\t5", "list marks in a Word file are not read aloud")
+        check(ScriptLibrary.paragraphsAsSections("One\n\u{FFFC}\nTwo") == "One\n\nTwo", "a picture in a document leaves no mark in the script")
+        check(ScriptLibrary.unwrapped("Good evening and thank you for the presen-\ntation which was given by a very well-\nknown speaker from a far place")
+              == "Good evening and thank you for the presentation which was given by a very well-known speaker from a far place", "a word divided at the end of a PDF's line is one word")
+        let dragged = prompter((0..<400).map { "word\($0)" }.joined(separator: " "))
+        dragged.scrollY = dragged.lineHeight * 30
+        let wordRead = dragged.lines[30].tokens.lowerBound
+        for _ in 0..<10 { for width in [460, 500, 530, 446] as [Double] { dragged.widthPt = width } }
+        check(dragged.lines[dragged.centreLine].tokens.contains(wordRead), "the place stays while the width is dragged")
+        let typedIn = prompter((0..<400).map { "word\($0)" }.joined(separator: " ") + "\n\nThe end")
+        let places = [5.4, CGFloat(typedIn.lines.count) - 2].map { line -> Bool in
+            typedIn.scrollY = typedIn.lineHeight * line
+            let y = typedIn.scrollY
+            typedIn.script += " more"
+            return abs(typedIn.scrollY - y) < 0.5
+        }
+        check(places == [true, true], "typing elsewhere in the script does not nudge the text being read")
+        let gliding = prompter((0..<400).map { "word\($0)" }.joined(separator: " "))
+        gliding.glide(by: gliding.lineHeight * 25)
+        let goal = gliding.lines[25].tokens.lowerBound
+        gliding.fontSize = 44
+        check(gliding.lines[Int(gliding.scrollDestination / gliding.lineHeight)].tokens.contains(goal), "a page or section jump still arrives when the text size changes on the way")
+        let emptiesBefore = shelf.docs.filter(\.text.isEmpty).count
+        shelf.newScript(); shelf.newScript(); shelf.newScript()
+        check(shelf.docs.filter { $0.text.isEmpty && $0.id == shelf.selected }.count == 1 && shelf.docs.filter(\.text.isEmpty).count <= emptiesBefore + 1, "New Script does not pile up empty scripts")
+        for text in ["Ann", "Ben", "Cid"] { _ = shelf.create(text: text); Thread.sleep(forTimeInterval: 0.02) }
+        shelf.reload()
+        let listed = shelf.docs.filter { $0.folder.isEmpty }
+        let trashBefore = shelf.trash
+        shelf.trash = { try FileManager.default.removeItem(at: $0) }
+        shelf.select(listed[1].id)
+        shelf.delete(listed[1].id)
+        shelf.trash = trashBefore
+        check(shelf.selected == listed[2].id, "after a script is deleted the next one in the list opens")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")

@@ -533,7 +533,7 @@ struct TopBar: View {
     private func clock(_ s: Int) -> String { String(format: "%d:%02d", s / 60, s % 60) }
 
     private var pillDot: Color {
-        if model.paused { return Color.white.opacity(0.35) }
+        if model.paused || model.heldByPointer { return Color.white.opacity(0.35) }
         if model.targetMinutes > 0 {
             let left = model.targetSeconds - model.elapsedSeconds
             if left < 0 { return Color(red: 1.0, green: 0.30, blue: 0.30) }
@@ -550,6 +550,8 @@ struct TopBar: View {
     private var pillTexts: [String] {
         let full = fullText
         let short = full.hasPrefix("Speed ") ? String(full.dropFirst(6)) : full.hasPrefix("Follow My Voice") ? "Voice on"
+            : full.hasSuffix(" words/min") ? full.replacingOccurrences(of: "words/min", with: "wpm")
+            : full.hasPrefix("Section ") ? full.dropFirst(8).replacingOccurrences(of: " of ", with: "/")
             : full.hasPrefix("Starts in ") ? String(full.dropFirst(10)) : full.contains(":") ? String(full.prefix { $0 != " " }) : full
         return [full, short]
     }
@@ -557,7 +559,7 @@ struct TopBar: View {
     private var fullText: String {
         if let flash = model.flash { return flash }
         if case .denied = model.voiceState { return "Mic off" }
-        if model.paused { return "Paused" }
+        if model.paused || model.heldByPointer { return "Paused" }
         if model.countingIn { return "Starts in \(max(Int(model.startDelay) - model.elapsedSeconds, 1))" }
         if model.captions { return "Captions" }
         if model.targetMinutes > 0 {
