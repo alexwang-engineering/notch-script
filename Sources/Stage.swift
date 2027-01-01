@@ -342,11 +342,16 @@ extension View {
     /// Liquid Glass in the given shape (macOS 26+), tinted dark so white text stays easy to read;
     /// a blurred view of the desktop before that.
     @ViewBuilder func darkGlass<S: Shape>(in shape: S, tint: Double = 0.42) -> some View {
+        // glassEffect exists only in the macOS 26 SDK (Swift 6.2); older SDKs build the fallback.
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             self.glassEffect(.regular.tint(Color.black.opacity(tint)), in: shape)
         } else {
             self.background(BehindWindowBlur().clipShape(shape))
         }
+        #else
+        self.background(BehindWindowBlur().clipShape(shape))
+        #endif
     }
 }
 
