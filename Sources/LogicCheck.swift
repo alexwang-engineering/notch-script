@@ -144,6 +144,7 @@ enum LogicCheck {
         shelf.renaming = "Talks"; shelf.renameText = "Speeches"; shelf.commitRename()
         shelf.select("Speeches/" + moving)
         check(reader.scrollY == reader.lineHeight * 9, "a script keeps its reading place when it is moved or its folder renamed")
+        check(prompter(Polisher.original("One two")).spokenWords == 2, "the label on the copy kept by Polish is not read aloud")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")

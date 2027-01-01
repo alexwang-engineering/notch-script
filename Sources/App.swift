@@ -489,7 +489,7 @@ struct PolishSheet: View {
                     Button("Try Again") { run() }.disabled(ui.polishing)
                     Button("Replace Script") {
                         if let new = ui.polished {
-                            library.saveCopy(text: model.script + "\n\n(original before polish)", folder: library.selectedFolder)
+                            library.saveCopy(text: Polisher.original(model.script), folder: library.selectedFolder)
                             model.script = new
                         }
                         ui.showPolish = false
