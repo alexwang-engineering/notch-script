@@ -78,6 +78,10 @@ enum LogicCheck {
         check(ScriptLibrary.plainMarkdown("| Name | Age |\n|:--|--:|\n| Ann | 3 |\n\nText[^1]<br>B \\*not\\*\n\n[^1]: a footnote\n") == "Name, Age\nAnn, 3\n\nText\nB *not*\n\n", "Markdown tables and footnotes")
         check(["[Slide 1]\nWelcome", "# Heading\nx", "- one", "[pause]", "【开场】大家好", ""].map(ScriptLibrary.title) == ["Welcome", "Heading", "one", "[pause]", "大家好", "Untitled script"],
               "a script is named after its first words to say")
+        reader.script = "Q1/Q2: results\nHello"
+        let exported = tmp.appendingPathComponent(shelf.exportName)
+        check(shelf.export(to: exported) == nil && exported.lastPathComponent == "Q1-Q2- results.txt" && (try? String(contentsOf: exported, encoding: .utf8)) == reader.script,
+              "a script can be exported under its title")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")

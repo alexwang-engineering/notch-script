@@ -383,14 +383,37 @@ final class ScriptLibrary: ObservableObject {
     /// Moves a file to the Trash; the self-test swaps in one that fails, so it never reaches the real Trash.
     var trash: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
 
+    /// A script's title as a name the disk takes, without an extension.
+    static func fileName(for text: String) -> String {
+        let name = title(of: text).replacingOccurrences(of: "[/:]", with: "-", options: .regularExpression)
+            .replacingOccurrences(of: #"^\.+"#, with: "", options: .regularExpression)
+        return name.isEmpty ? "Script" : name
+    }
+
+    var exportName: String { Self.fileName(for: model.script) + ".txt" }
+
+    /// Writes the open script to a file of your own; nil when it worked, otherwise what went wrong.
+    func export(to url: URL) -> String? { Self.save(model.script, to: url) }
+
+    func exportWithPanel() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.plainText]
+        panel.nameFieldStringValue = exportName
+        panel.prompt = "Export"
+        guard panel.runModal() == .OK, let url = panel.url, let problem = export(to: url) else { return }
+        let alert = NSAlert()
+        alert.messageText = "The script could not be exported"
+        alert.informativeText = problem
+        alert.runModal()
+    }
+
     /// The library's own files have a code for a name; in the Trash the script's title says which one it is.
     private func trashNamed(_ file: URL) -> Bool {
         let fm = FileManager.default, old = file.deletingPathExtension().lastPathComponent
         guard UUID(uuidString: old) != nil, let text = Self.decode(file) else { return (try? trash(file)) != nil }
-        let title = Self.title(of: text).replacingOccurrences(of: "[/:]", with: "-", options: .regularExpression)
-            .replacingOccurrences(of: #"^\.+"#, with: "", options: .regularExpression)
+        let title = Self.fileName(for: text)
         let folder = file.deletingLastPathComponent()
-        let name = Self.freeID(title.isEmpty ? old : title, in: "") { fm.fileExists(atPath: folder.appendingPathComponent($0 + ".txt").path) }
+        let name = Self.freeID(title, in: "") { fm.fileExists(atPath: folder.appendingPathComponent($0 + ".txt").path) }
         let named = folder.appendingPathComponent(name + ".txt")
         guard (try? fm.moveItem(at: file, to: named)) != nil else { return (try? trash(file)) != nil }
         if (try? trash(named)) != nil { return true }
