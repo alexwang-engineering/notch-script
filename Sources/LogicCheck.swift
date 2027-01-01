@@ -21,6 +21,15 @@ enum LogicCheck {
 
         check(lines(prompter("- one\n- two\n\n* * *\n\n• three 🎉 four\n🎉")) == ["- one", "- two", "", "* * *", "", "• three 🎉 four", "🎉"],
               "list marks and symbols stay on their own line")
+        let skipping = prompter("Welcome to the talk. " + (0..<60).map { "part\($0)" }.joined(separator: " ") + " Finally we reach the closing summary together.")
+        skipping.voiceState = .following
+        let said = ScriptParser.transcriptKeys("welcome to the talk finally we reach the closing summary")
+        skipping.heard(Array(said.prefix(4)))
+        skipping.heard(said)
+        check(skipping.currentToken == 70, "after a part is left out, the text catches up")
+        skipping.restart()
+        skipping.heard(said)
+        check(skipping.currentToken == 0, "words said before going back to the start do not pull the text ahead")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")

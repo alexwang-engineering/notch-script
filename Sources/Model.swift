@@ -501,7 +501,7 @@ final class Prompter: ObservableObject {
         if (scrollY == 0 || scrollY >= maxScroll) && glideTarget == nil { elapsed = 0; elapsedSeconds = 0 }
     }
 
-    func restart() { markActivity(); glideTarget = nil; glideVelocity = 0; scrollY = 0; currentToken = 0; unitPos = 0; paused = false; velocity = 0; followVelocity = 0 }
+    func restart() { markActivity(); freshFrom = lastHeardCount; glideTarget = nil; glideVelocity = 0; scrollY = 0; currentToken = 0; unitPos = 0; paused = false; velocity = 0; followVelocity = 0 }
 
     /// Back to the start while the prompter is showing: it disappears in a single frame and pours in again
     /// from the notch with the full opening, the way CueNotch replays it.
@@ -531,6 +531,7 @@ final class Prompter: ObservableObject {
     /// Move by a line or to a section with an eased glide instead of a jump.
     func glide(by points: CGFloat) {
         markActivity()
+        freshFrom = lastHeardCount
         let target = min(max((glideTarget ?? scrollY) + points, 0), maxScroll)
         glideTarget = target
         if wordTracking {
@@ -545,6 +546,7 @@ final class Prompter: ObservableObject {
 
     func nudge(by points: CGFloat) {
         markActivity()
+        freshFrom = lastHeardCount
         glideTarget = nil
         scrollY = min(max(scrollY + points, 0), maxScroll)
         if wordTracking, centreLine < lines.count {
@@ -620,6 +622,23 @@ final class Prompter: ObservableObject {
         if clamped != scrollY { scrollY = clamped; lastActivity = now }
     }
 
+    private var lastHeardCount = 0, freshFrom = 0
+
+    /// The speaker left out a part: where the last words heard stand further on, past the words
+    /// `heard` looks at. Only for a run long enough to be meant, that stands in one place only, and was
+    /// said since the text was last moved by hand.
+    private func aheadMatch(_ keys: [String]) -> Int? {
+        let fresh = keys.dropFirst(freshFrom)
+        let needed = fresh.suffix(6).contains { $0.contains(where: ScriptParser.isCJK) } ? 6 : 5
+        let start = unitPos + 31
+        guard fresh.count >= needed, start < units.count else { return nil }
+        let tail = Array(fresh.suffix(needed))
+        let found = (start..<units.count).filter { j in
+            j - needed + 1 > unitPos && (0..<needed).allSatisfy { units[j - $0].key == tail[needed - 1 - $0] }
+        }
+        return found.count == 1 ? found[0] : nil
+    }
+
     /// Called with everything recognised so far in the current utterance.
     func heard(_ keys: [String]) {
         guard !units.isEmpty, !paused else { return }   // paused means paused, even when the voice is being followed
@@ -635,6 +654,14 @@ final class Prompter: ObservableObject {
             if run == 0 { continue }
             let score = Double(run) - Double(abs(j - unitPos)) * 0.05
             if score > bestScore { bestScore = score; bestJ = j; bestRun = run }
+        }
+        if keys.count < lastHeardCount / 2 { freshFrom = 0 }   // the recogniser began a new sentence
+        lastHeardCount = keys.count
+        if bestRun < 4, let far = aheadMatch(keys) {
+            markActivity()
+            unitPos = far + 1
+            currentToken = unitPos < units.count ? units[unitPos].token : tokens.count
+            return
         }
         guard bestJ >= 0 else { return }
         let near = bestJ >= unitPos - 1 && bestJ <= unitPos + 1
