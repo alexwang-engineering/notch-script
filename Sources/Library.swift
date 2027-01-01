@@ -357,12 +357,27 @@ final class ScriptLibrary: ObservableObject {
     /// Moves a file to the Trash; the self-test swaps in one that fails, so it never reaches the real Trash.
     var trash: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
 
+    /// The library's own files have a code for a name; in the Trash the script's title says which one it is.
+    private func trashNamed(_ file: URL) -> Bool {
+        let fm = FileManager.default, old = file.deletingPathExtension().lastPathComponent
+        guard UUID(uuidString: old) != nil, let text = Self.decode(file) else { return (try? trash(file)) != nil }
+        let title = Self.title(of: text).replacingOccurrences(of: "[/:]", with: "-", options: .regularExpression)
+            .replacingOccurrences(of: #"^\.+"#, with: "", options: .regularExpression)
+        let folder = file.deletingLastPathComponent()
+        let name = Self.freeID(title.isEmpty ? old : title, in: "") { fm.fileExists(atPath: folder.appendingPathComponent($0 + ".txt").path) }
+        let named = folder.appendingPathComponent(name + ".txt")
+        guard (try? fm.moveItem(at: file, to: named)) != nil else { return (try? trash(file)) != nil }
+        if (try? trash(named)) != nil { return true }
+        try? fm.moveItem(at: named, to: file)   // it stays in the library, under its own name
+        return false
+    }
+
     func delete(_ id: String) {
         // If it can't go to the Trash (a locked file, no permission), it stays open with its
         // last edits still to be saved, rather than being left behind without them.
         let file = url(id)
         if FileManager.default.fileExists(atPath: file.path) {   // already gone (removed in Finder): just drop it
-            guard (try? trash(file)) != nil else { return }
+            guard trashNamed(file) else { return }
         }
         if id == selected { saveWork?.cancel() }
         reload()

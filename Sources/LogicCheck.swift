@@ -42,6 +42,19 @@ enum LogicCheck {
         check(longWord > german.textWidth && longWord * (german.shrink[1] ?? 1) <= german.textWidth + 0.5 && german.lineOfToken == [0, 1, 2], "a word wider than the prompter is drawn smaller")
         check(ScriptLibrary.plainMarkdown("---\ntitle: Talk\ntags: [a]\n---\nHello _really_ ~~old~~ snake_case_name<!-- note\nmore -->\n- [ ] one\n- [x] two\n\n---\n\nThe end")
               == "Hello really old snake_case_name\none\ntwo\n\n\n\nThe end", "Markdown marks are not read aloud")
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("notchscript-check-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let chosen = UserDefaults.standard.string(forKey: "selectedScript")
+        defer { UserDefaults.standard.set(chosen, forKey: "selectedScript") }
+        let library = ScriptLibrary(model: prompter(""), directory: tmp)
+        let speech = library.create(text: "Q1/Q2 results\nHello")
+        var trashed = ""
+        library.trash = { _ in throw CocoaError(.fileWriteNoPermission) }
+        library.delete(speech)
+        let stillThere = library.docs.contains { $0.id == speech }
+        library.trash = { trashed = $0.lastPathComponent; try FileManager.default.removeItem(at: $0) }
+        library.delete(speech)
+        check(stillThere && trashed == "Q1-Q2 results.txt", "a deleted script has its title for a name in the Trash")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")
