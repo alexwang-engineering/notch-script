@@ -58,6 +58,14 @@ enum LogicCheck {
         let noted = "Hello everyone [pause, look around the room] welcome back【看观众】\n* * *\n[left open"
         let notedID = library.create(text: noted)
         check(prompter(noted).spokenWords == 4 && library.docs.first { $0.id == notedID }?.words == 4, "notes to the speaker do not count as words to say")
+        let edited = prompter((0..<200).map { "word\($0)" }.joined(separator: " "))
+        edited.scrollY = edited.lineHeight * 10
+        let reading = edited.tokens[edited.lines[10].tokens.lowerBound].text
+        func atLine() -> [String] { edited.lines[edited.centreLine].tokens.map { edited.tokens[$0].text } }
+        edited.script = "A new first sentence, with quite a few more words than one line holds. " + edited.script
+        let afterAbove = atLine().contains(reading)
+        edited.script += " and more at the end"
+        check(afterAbove && atLine().contains(reading), "editing the script keeps the reading place")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")

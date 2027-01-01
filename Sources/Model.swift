@@ -415,13 +415,22 @@ final class Prompter: ObservableObject {
         return h.finalize()
     }
 
+    /// How many words further on a word stands after an edit: words added or removed above it move it.
+    private static func shift(from old: [Token], to new: [Token], at index: Int) -> Int {
+        guard old.count != new.count else { return 0 }
+        let same = zip(old, new).prefix { $0.text == $1.text }.count
+        return same > index ? 0 : new.count - old.count
+    }
+
     func rebuild(resetPosition: Bool) {
         layoutRevision += 1
         // scrollY was laid out with the line height of the last build, which a font change has already replaced
         let oldLine = lines.isEmpty ? 0 : Int((scrollY / max(builtLineHeight, 1)).rounded())
         let oldToken = oldLine < lines.count ? lines[oldLine].tokens.lowerBound : 0
         scriptIsRTL = ScriptParser.isRightToLeft(script)
+        let before = tokens
         tokens = ScriptParser.tokens(script)
+        let moved = Self.shift(from: before, to: tokens, at: oldToken), movedWord = Self.shift(from: before, to: tokens, at: currentToken)
         units = ScriptParser.units(tokens)
         noteTokens = ScriptParser.noteTokens(tokens)
         spokenWords = tokens.indices.filter { !noteTokens.contains($0) && tokens[$0].text.contains { $0.isLetter || $0.isNumber } }.count
@@ -462,9 +471,9 @@ final class Prompter: ObservableObject {
         if resetPosition || tokens.isEmpty {
             scrollY = 0; currentToken = 0; unitPos = 0
         } else {
-            let tok = min(oldToken, tokens.count - 1)
+            let tok = min(max(oldToken + moved, 0), tokens.count - 1)
             scrollY = CGFloat(lineOfToken[tok]) * lineHeight
-            currentToken = min(currentToken, tokens.count - 1)
+            currentToken = min(max(currentToken + movedWord, 0), tokens.count - 1)
             unitPos = units.firstIndex { $0.token >= currentToken } ?? 0
         }
     }
