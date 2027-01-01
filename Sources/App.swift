@@ -1601,6 +1601,7 @@ enum SelfTest {
             m.restart()
         }
         m.widthPt = 446; m.lineCount = 3
+        r["radicalKeys"] = checkRadicalKeys()
         // fonts all resolve
         r["fonts"] = (0...4).map { i -> String in m.fontStyle = i; return m.nsFont.fontName }.joined(separator: " | ")
         // a microphone problem is kept for the window after the prompter closes, and cleared once listening works
