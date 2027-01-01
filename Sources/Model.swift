@@ -689,13 +689,21 @@ final class Prompter: ObservableObject {
     /// `heard` looks at. Only for a run long enough to be meant, that stands in one place only, and was
     /// said since the text was last moved by hand.
     private func aheadMatch(_ keys: [String]) -> Int? {
+        onlyMatch(keys, in: (unitPos + 31)..<max(units.count, unitPos + 31), startingAfter: unitPos)
+    }
+
+    /// The speaker went back to say a passage again, further back than `heard` looks.
+    private func behindMatch(_ keys: [String]) -> Int? {
+        onlyMatch(keys, in: max(0, unitPos - 200)..<max(0, unitPos - 3), startingAfter: -1)
+    }
+
+    private func onlyMatch(_ keys: [String], in range: Range<Int>, startingAfter first: Int) -> Int? {
         let fresh = keys.dropFirst(freshFrom)
         let needed = fresh.suffix(6).contains { $0.contains(where: ScriptParser.isCJK) } ? 6 : 5
-        let start = unitPos + 31
-        guard fresh.count >= needed, start < units.count else { return nil }
+        guard fresh.count >= needed, !range.isEmpty else { return nil }
         let tail = Array(fresh.suffix(needed))
-        let found = (start..<units.count).filter { j in
-            j - needed + 1 > unitPos && (0..<needed).allSatisfy { units[j - $0].key == tail[needed - 1 - $0] }
+        let found = range.filter { j in
+            j - needed + 1 > first && (0..<needed).allSatisfy { units[j - $0].key == tail[needed - 1 - $0] }
         }
         return found.count == 1 ? found[0] : nil
     }
@@ -722,6 +730,12 @@ final class Prompter: ObservableObject {
             markActivity()
             unitPos = far + 1
             currentToken = unitPos < units.count ? units[unitPos].token : tokens.count
+            return
+        }
+        if bestRun < 4, let back = behindMatch(keys) {
+            markActivity()
+            unitPos = back + 1
+            currentToken = units[unitPos].token
             return
         }
         guard bestJ >= 0 else { return }

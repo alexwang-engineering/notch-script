@@ -102,6 +102,13 @@ enum LogicCheck {
         let top = pasted.scrollY == 0 && pasted.currentToken == 0
         pasted.script = "Typed in front. " + pasted.script
         check(top && pasted.scrollY == 0 && pasted.currentToken == 0, "a script at its start stays there when words are added")
+        let again = prompter("alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec romeo sierra tango uniform victor whiskey")
+        again.voiceState = .following
+        let letters = again.units.map(\.key)
+        for i in 1...20 { again.heard(Array(letters.prefix(i))) }
+        let reached = again.currentToken
+        for i in 5...11 { again.heard(Array(letters.prefix(20)) + letters[4..<i]) }
+        check(reached == 20 && again.currentToken == 11, "Follow My Voice goes back with a speaker who says a passage again")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")
