@@ -13,11 +13,10 @@ struct ScriptDoc: Identifiable, Equatable {
     var modified: Date
     var text = ""                  // the whole script, so a search finds words anywhere in it
 
-    /// Whether a search matches: the title or any part of the text, ignoring case and accents.
+    /// Whether a search matches: every word of it is in the title or the text, in any order, ignoring case and accents.
     func matches(_ query: String) -> Bool {
-        let q = query.trimmingCharacters(in: .whitespaces)
         let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
-        return q.isEmpty || title.range(of: q, options: options) != nil || text.range(of: q, options: options) != nil
+        return query.split(whereSeparator: \.isWhitespace).allSatisfy { title.range(of: $0, options: options) != nil || text.range(of: $0, options: options) != nil }
     }
 }
 
