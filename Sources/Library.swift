@@ -237,6 +237,7 @@ final class ScriptLibrary: ObservableObject {
     static func readText(_ url: URL) -> String? {
         let url = resolvedAlias(url)
         let ext = url.pathExtension.lowercased()
+        if ext == "pptx" { return pptxNotes(url) }
         if ["txt", "md", "markdown", "text"].contains(ext) || ext.isEmpty {
             let text = decode(url)
             return ["md", "markdown"].contains(ext) ? text.map(plainMarkdown) : text
