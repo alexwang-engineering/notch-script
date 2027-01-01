@@ -80,11 +80,16 @@ struct SidebarTile: View {
 extension View {
     /// Liquid Glass buttons on macOS 26 and later; the usual bordered look before that.
     @ViewBuilder func glassButton(prominent: Bool = false) -> some View {
+        // The glass styles exist only in the macOS 26 SDK (Swift 6.2); older SDKs build the fallback.
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             if prominent { self.buttonStyle(.glassProminent) } else { self.buttonStyle(.glass) }
         } else {
             if prominent { self.buttonStyle(.borderedProminent) } else { self.buttonStyle(.bordered) }
         }
+        #else
+        if prominent { self.buttonStyle(.borderedProminent) } else { self.buttonStyle(.bordered) }
+        #endif
     }
 }
 
@@ -99,6 +104,7 @@ final class WindowState: ObservableObject {
     @Published var polishProgress = 0.0
     @Published var polished: String?
     @Published var polishError: String?
+    var polishRun = 0   // the latest press of Polish; an older run that finishes late changes nothing
 }
 
 /// The main window, laid out the way Mac apps are: a source-list sidebar of scripts and folders on the
@@ -136,7 +142,7 @@ struct MainView: View {
             }
             ToolbarItem(placement: .primaryAction) {
                 Button(action: toggle) {
-                    Label(model.shown ? "Hide Prompter" : "Start Prompter",
+                    Label(model.shown ? "Hide Prompter" : "Show Prompter",
                           systemImage: model.shown ? "stop.fill" : "play.fill")
                         .contentTransition(.symbolEffect(.replace))
                 }
@@ -165,13 +171,17 @@ struct MainView: View {
             Button("Rename") { library.commitRename() }
             Button("Cancel", role: .cancel) { library.renaming = nil }
         }
+        .alert("Your script could not be saved", isPresented: Binding(get: { !(library.saveProblem ?? "").isEmpty }, set: { if !$0 { library.saveProblem = "" } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("\(library.saveProblem ?? "") Your words are still here; copy them somewhere safe. NotchScript tries again with your next change.")
+        }
     }
 
     // MARK: sidebar
 
     private func docs(in folder: String) -> [ScriptDoc] {
-        let q = ui.query.trimmingCharacters(in: .whitespaces)
-        return library.docs.filter { $0.folder == folder && (q.isEmpty || $0.title.localizedCaseInsensitiveContains(q)) }
+        library.docs.filter { $0.folder == folder && $0.matches(ui.query) }
     }
 
     private var sidebar: some View {
@@ -199,13 +209,22 @@ struct MainView: View {
                 }
             }
         }
+        .onDeleteCommand { library.pendingDelete = library.docs.first { $0.id == library.selected } }   // asks first
+        .overlay {
+            if !ui.query.trimmingCharacters(in: .whitespaces).isEmpty, !library.docs.contains(where: { $0.matches(ui.query) }) {
+                ContentUnavailableView.search(text: ui.query)
+            }
+        }
         .animation(Motion.ui(.smooth(duration: 0.3)), value: library.docs.map(\.id))
         .animation(Motion.ui(.smooth(duration: 0.3)), value: library.folders)
         .listStyle(.sidebar)
         .scrollContentBackground(.hidden)
         .background(BehindWindowBlur(material: .sidebar).ignoresSafeArea())
         .searchable(text: $ui.query, placement: .sidebar, prompt: "Search")
-        .dropDestination(for: URL.self) { urls, _ in library.importFiles(urls) > 0 }
+        .dropDestination(for: URL.self) { urls, _ in
+            DispatchQueue.main.async { library.importAndReport(urls) }   // after the drop, so a message can't hold up the Finder
+            return !urls.isEmpty
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             HStack(spacing: 8) {
                 Button { library.newScript(in: library.selectedFolder) } label: { Label("New Script", systemImage: "plus") }
@@ -215,11 +234,14 @@ struct MainView: View {
                 Menu {
                     Button("New Folder") { library.newFolder() }
                     Button("Import Files…") { library.importWithPanel() }
+                    Divider()
+                    Button("Show Scripts Folder in Finder") { library.showInFinder() }
                 } label: { Image(systemName: "ellipsis") }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .help("New folder or import")
+                .accessibilityLabel("Library Actions")   // VoiceOver would otherwise read "ellipsis"
             }
             .padding(.horizontal, 12).padding(.vertical, 8)
         }
@@ -230,7 +252,7 @@ struct MainView: View {
             SidebarTile(symbol: "text.alignleft", color: SidebarTile.color(for: doc.id))
             VStack(alignment: .leading, spacing: 1) {
                 Text(doc.title).lineLimit(1)
-                Text("\(doc.words) word\(doc.words == 1 ? "" : "s") · \(doc.modified.formatted(.relative(presentation: .named)))")
+                Text("\(doc.words) word\(doc.words == 1 ? "" : "s")\(ScriptDoc.speakingTime(words: doc.words)) · \(doc.modified.formatted(.relative(presentation: .named)))")
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
         }
@@ -238,6 +260,7 @@ struct MainView: View {
         .tag(doc.id)
         .contextMenu {
             Button("Duplicate") { library.duplicate(doc.id) }
+            Button("Show in Finder") { library.showInFinder(doc.id) }
             Menu("Move To") {
                 Button("Scripts") { library.move(doc.id, to: "") }.disabled(doc.folder.isEmpty)
                 ForEach(library.folders, id: \.self) { f in
@@ -271,9 +294,9 @@ struct MainView: View {
                         .lineSpacing(4)
                         .scrollContentBackground(.hidden)
                         .padding(.horizontal, 16).padding(.top, 8)
-                        .environment(\.layoutDirection, model.rtl ? .rightToLeft : .leftToRight)
+                        .environment(\.layoutDirection, model.readsRightToLeft ? .rightToLeft : .leftToRight)
                     if model.script.isEmpty {
-                        Text("Type, paste or dictate your script. Leave a blank line between sections.")
+                        Text("Type, paste or dictate your script. Leave a blank line between sections.\n\nPress \(ShortcutStore.shared.combo(.toggle).display) to show it under the notch, wherever you are.")
                             .font(.body).foregroundStyle(.tertiary)
                             .padding(.horizontal, 21).padding(.top, 8)
                             .allowsHitTesting(false)
@@ -287,8 +310,8 @@ struct MainView: View {
     }
 
     private var summary: String {
-        let n = model.tokens.count
-        guard n > 0 else { return "Empty" }
+        let n = model.spokenWords
+        guard !model.tokens.isEmpty else { return "Empty" }
         let minutes = Double(n) / 150                       // a common presentation pace
         let time = minutes < 1 ? "under a minute" : "about \(Int(minutes.rounded())) min"
         let sections = model.sectionStarts.count
@@ -305,13 +328,25 @@ struct MainView: View {
             }
             Section("Scrolling") {
                 Toggle("Follow my voice", isOn: $model.voiceFollow)
+                if model.voiceFollow, let problem = model.voiceProblem {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label(problem, systemImage: "mic.slash").font(.caption).foregroundStyle(.secondary)
+                        if let settings = Prompter.privacySettings(for: problem) {
+                            Button("Open Privacy Settings") { NSWorkspace.shared.open(settings) }.controlSize(.small)
+                        }
+                    }
+                }
                 LabeledContent("Speed") {
                     Slider(value: $model.speed, in: 3...90) {
                         Text("Speed")
                     } minimumValueLabel: { Image(systemName: "tortoise") } maximumValueLabel: { Image(systemName: "hare") }
                     .labelsHidden()
                 }
-                .disabled(model.voiceFollow)
+                .disabled(!model.voiceState.usesSpeed)
+                if model.scrollsAtSpeed && model.scrollSeconds > 0 {
+                    Text(String(format: "At this speed the script takes %d:%02d", model.scrollSeconds / 60, model.scrollSeconds % 60))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             Section("Text") {
                 Picker("Font", selection: $model.fontStyle) {
@@ -337,10 +372,12 @@ struct MainView: View {
                             .buttonStyle(.plain)
                             .help(Prompter.textColors[i].0)
                             .accessibilityLabel(Prompter.textColors[i].0 + " text")
+                            .accessibilityAddTraits(model.textColor == i ? .isSelected : [])
                         }
                     }
                 }
-                Toggle("Right-to-left text", isOn: $model.rtl)
+                Toggle("Right-to-left text", isOn: Binding(get: { model.readsRightToLeft }, set: { model.rtl = $0 }))
+                    .disabled(model.scriptIsRTL)   // an Arabic or Hebrew script always does
             }
             Section("Prompter") {
                 LabeledContent("Width") {
@@ -364,6 +401,10 @@ struct MainView: View {
                 Text(model.targetMinutes > 0 ? "The timer counts down to your target and then counts how far over you are."
                                              : "Auto uses the word count at about 150 words a minute.")
                     .font(.caption).foregroundStyle(.secondary)
+                if model.scrollsAtSpeed, let speed = model.speedForTarget {
+                    Button("Scroll to Finish in \(Int(model.targetMinutes)) min") { model.speed = speed }
+                        .help("Sets the speed so that the whole script takes the target time")
+                }
             }
             Section("Practice") {
                 Picker("Memorise", selection: $model.memorize) {
@@ -448,7 +489,7 @@ struct PolishSheet: View {
                     Button("Try Again") { run() }.disabled(ui.polishing)
                     Button("Replace Script") {
                         if let new = ui.polished {
-                            library.saveCopy(text: model.script + "\n\n(original before polish)", folder: library.selectedFolder)
+                            library.saveCopy(text: Polisher.original(model.script), folder: library.selectedFolder)
                             model.script = new
                         }
                         ui.showPolish = false
@@ -466,17 +507,27 @@ struct PolishSheet: View {
     private func run() {
         let text = model.script
         let tone = ui.tone
+        ui.polishRun += 1
+        let thisRun = ui.polishRun
         ui.polishing = true
         ui.polishError = nil
         ui.polishProgress = 0
         Task {
             do {
                 let out = try await Polisher.polish(text, tone: tone) { p in
-                    DispatchQueue.main.async { ui.polishProgress = p }
+                    DispatchQueue.main.async { if thisRun == ui.polishRun { ui.polishProgress = p } }
                 }
-                await MainActor.run { ui.polished = out; ui.polishing = false }
+                await MainActor.run {
+                    guard thisRun == ui.polishRun else { return }
+                    ui.polishing = false
+                    if Polisher.resultStillFits(source: text, current: model.script, sheetOpen: ui.showPolish), tone == ui.tone { ui.polished = out }
+                }
             } catch {
-                await MainActor.run { ui.polishError = error.localizedDescription; ui.polishing = false }
+                await MainActor.run {
+                    guard thisRun == ui.polishRun else { return }
+                    ui.polishing = false
+                    if Polisher.resultStillFits(source: text, current: model.script, sheetOpen: ui.showPolish) { ui.polishError = error.localizedDescription }
+                }
             }
         }
     }
@@ -493,8 +544,15 @@ struct SettingsView: View {
                 Section("Look") {
                     Toggle("Liquid Glass prompter", isOn: $model.glass)
                     Toggle("Progress widget while presenting", isOn: $model.widget)
+                    Picker("Show the prompter on", selection: $model.externalDisplay) {
+                        Text("The screen with the notch").tag(false)
+                        Text("An external display").tag(true)
+                    }
                 }
                 Section("Behaviour") {
+                    Picker("Count-in before scrolling", selection: $model.startDelay) {
+                        Text("None").tag(0.0); Text("3 seconds").tag(3.0); Text("5 seconds").tag(5.0)
+                    }
                     LabeledContent("Hide when idle") {
                         HStack {
                             Slider(value: Binding(get: { model.autoHideSeconds }, set: { model.autoHideSeconds = ($0 / 5).rounded() * 5 }), in: 0...120).labelsHidden()
@@ -503,6 +561,8 @@ struct SettingsView: View {
                         }
                     }
                     Toggle("Show the prompter when a camera turns on", isOn: $model.cameraAutoShow)
+                    Toggle("Presenter clicker: Page Down / Page Up move a page", isOn: $model.clicker)
+                        .help("While the prompter is showing, Page Down and Page Up (what most presentation clickers send) move the script a page, even when another app is in front.")
                 }
                 Section {
                     Toggle("Hide the prompter from screen sharing", isOn: $model.ghost)
@@ -510,6 +570,7 @@ struct SettingsView: View {
                     Text("Others in a call or recording won’t see it, where macOS allows this.")
                         .foregroundStyle(.secondary)
                 }
+                OpenAtLoginSection()
             }
             .formStyle(.grouped)
             .tabItem { Label("General", systemImage: "gearshape") }
@@ -530,7 +591,9 @@ struct SettingsView: View {
                 Section("With NotchScript in front") {
                     shortcut("Pause or resume", "Space")
                     shortcut("Scroll a line", "↑  ↓")
+                    shortcut("Scroll a page", "⇞  ⇟")
                     shortcut("Previous / next section", "←  →")
+                    shortcut("Start / end of the script", "↖  ↘")
                     shortcut("Close the prompter", "Esc")
                 }
                 Section {
@@ -617,6 +680,34 @@ final class EditorController: NSObject {
         }
     }
 
+    /// Script › Remove Markdown Marks: what an import does, for a text that was pasted in. Undo brings them back.
+    func removeMarkdown() {
+        let wasShowing = window?.isVisible == true
+        show()
+        DispatchQueue.main.asyncAfter(deadline: .now() + (wasShowing ? 0 : 0.05)) { [weak self] in
+            guard let tv = Self.textView(in: self?.window?.contentView) else { NSSound.beep(); return }
+            Self.removeMarkdown(in: tv)
+        }
+    }
+
+    static func removeMarkdown(in tv: NSTextView) {
+        tv.insertText(ScriptLibrary.plainMarkdown(tv.string), replacementRange: NSRange(location: 0, length: (tv.string as NSString).length))
+    }
+
+    /// Edit › Find: the find bar over the script, for Find…, Find Next, Find Previous and Use Selection.
+    func find(_ sender: NSMenuItem) {
+        let wasShowing = window?.isVisible == true
+        show()
+        // a window just opened needs a moment before its text view exists, as in dictate()
+        DispatchQueue.main.asyncAfter(deadline: .now() + (wasShowing ? 0 : 0.05)) { [weak self] in
+            guard let w = self?.window, let tv = Self.textView(in: w.contentView) else { NSSound.beep(); return }
+            tv.usesFindBar = true
+            tv.isIncrementalSearchingEnabled = true
+            if w.firstResponder !== tv { w.makeFirstResponder(tv) }
+            tv.performFindPanelAction(sender)
+        }
+    }
+
     private static func textView(in view: NSView?) -> NSTextView? {
         guard let view else { return nil }
         if let tv = view as? NSTextView, tv.isEditable { return tv }
@@ -667,8 +758,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             lib.reload()
             return lib
         }
+        if SelfTest.dir != nil || SelfTest.speechArgs != nil || SelfTest.liveArgs != nil {
+            // test runs edit the script; they get a folder of their own, never the user's scripts
+            let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("notchscript-test-\(UUID().uuidString)")
+            testFolder = tmp
+            let chosen = UserDefaults.standard.string(forKey: "selectedScript")
+            let lib = ScriptLibrary(model: model, directory: tmp)
+            UserDefaults.standard.set(chosen, forKey: "selectedScript")   // opening it picked a test script; keep the user's choice
+            return lib
+        }
         return ScriptLibrary(model: model)
     }()
+    private var testFolder: URL?
     private lazy var editor = EditorController(model: model, library: library)
     private let voice = VoiceFollower()
     private var link: CADisplayLink?
@@ -679,9 +780,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var keyMonitor: Any?
     private let camera = CameraWatcher()
     private var shownByCamera = false
+    /// Counts shows and hides, so a delayed step of one that was overtaken does nothing.
+    private var showHideCount = 0
     private let captionEngine = CaptionEngine()
     private var bodyRectOnScreen = NSRect.zero
     private var hostedMetrics: StageMetrics?
+    private var hostedReduceMotion: Bool?
     private var shrinkWork: DispatchWorkItem?
     private var bag = Set<AnyCancellable>()
 
@@ -721,6 +825,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if on { self.camera.start() } else { self.camera.stop() }
         }.store(in: &bag)
         camera.onChange = { [weak self] on in self?.cameraChanged(on) }
+        model.$clicker.dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
+            if self?.model.shown == true { self?.registerReadingKeys() }
+        }.store(in: &bag)
+        library.$selected.dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
+            // another script, perhaps in another language, while the prompter is showing
+            guard let self, self.model.shown else { return }
+            let wanted = ScriptParser.speechLocale(for: self.model.script)
+            guard self.voice.locale?.identifier != wanted.identifier, self.model.voiceFollow, !self.model.tokens.isEmpty else { return }
+            self.voice.stop()
+            self.startVoice()
+        }.store(in: &bag)
         model.$captions.dropFirst().receive(on: RunLoop.main).sink { [weak self] on in
             guard let self else { return }
             if on && self.model.shown { self.captionEngine.start(locale: ScriptParser.speechLocale(for: self.model.script)) }
@@ -728,6 +843,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }.store(in: &bag)
         captionEngine.onText = { [weak self] t in self?.model.captionText = t }
         captionEngine.onNote = { [weak self] n in self?.model.captionNote = n }
+        model.$externalDisplay.dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
+            if self?.model.shown == true { self?.relayout() }
+        }.store(in: &bag)
         model.onAutoHide = { [weak self] in self?.hide() }
 
         ShortcutStore.shared.onChange = { [weak self] in self?.registerShortcuts() }
@@ -737,6 +855,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self, self.model.shown else { return e }
             if let tv = NSApp.keyWindow?.firstResponder as? NSTextView, tv.isEditable { return e }
             if NSApp.keyWindow?.firstResponder is NSTextField { return e }
+            // a focused list, slider, checkbox or button, or an open sheet, keeps its own keys
+            if let w = NSApp.keyWindow, w.attachedSheet != nil || w.isSheet { return e }
+            if let r = NSApp.keyWindow?.firstResponder, r is NSControl || r is NSTableView || r is NSCollectionView { return e }
             guard e.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return e }
             switch Int(e.keyCode) {
             case kVK_Space: self.model.paused.toggle(); self.model.markActivity(); return nil
@@ -744,6 +865,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case kVK_DownArrow: self.model.glide(by: self.model.lineHeight); return nil
             case kVK_LeftArrow: self.model.jumpSection(-1); return nil
             case kVK_RightArrow: self.model.jumpSection(1); return nil
+            case kVK_PageUp: self.model.page(-1); return nil
+            case kVK_PageDown: self.model.page(1); return nil
+            case kVK_Home: self.model.glide(by: -self.model.maxScroll); return nil
+            case kVK_End: self.model.glide(by: self.model.maxScroll); return nil
             case kVK_Escape: self.hide(); return nil
             default: return e
             }
@@ -779,11 +904,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         if SelfTest.dir == nil && SelfTest.speechArgs == nil && SelfTest.liveArgs == nil { library.flush() }
+        if let testFolder { try? FileManager.default.removeItem(at: testFolder) }   // a test run's own scripts
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag { editor.show() }
         return true
+    }
+
+    /// Files dropped on the Dock icon, or opened with NotchScript from the Finder, are added as scripts.
+    /// At launch this comes before applicationDidFinishLaunching, so the import waits for that to finish.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        DispatchQueue.main.async { [self] in
+            editor.show()
+            library.importAndReport(urls)
+        }
     }
 
     private var prompterMenu: NSMenu?
@@ -819,6 +954,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         file.addItem(.separator())
         let importItem = file.addItem(withTitle: "Import…", action: #selector(importAction), keyEquivalent: "o")
         importItem.target = self
+        let exportItem = file.addItem(withTitle: "Export as Text…", action: #selector(exportAction), keyEquivalent: "e")
+        exportItem.keyEquivalentModifierMask = [.command, .shift]
+        exportItem.target = self
+        file.addItem(.separator())
+        // the sidebar's right-click actions, reachable from the keyboard and VoiceOver too
+        file.addItem(withTitle: "Duplicate Script", action: #selector(duplicateAction), keyEquivalent: "").target = self
+        file.addItem(withTitle: "Move Script to Trash…", action: #selector(trashAction), keyEquivalent: "").target = self
+        file.addItem(withTitle: "Rename Folder…", action: #selector(renameFolderAction), keyEquivalent: "").target = self
+        file.addItem(withTitle: "Remove Folder (keep scripts)", action: #selector(removeFolderAction), keyEquivalent: "").target = self
 
         let edit = submenu("Edit")
         edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
@@ -833,11 +977,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let dict = edit.addItem(withTitle: "Dictate", action: #selector(dictateAction), keyEquivalent: "d")
         dict.keyEquivalentModifierMask = [.command, .shift]
         dict.target = self
+        let find = NSMenu(title: "Find")
+        for (title, key, mods, action) in [("Find…", "f", NSEvent.ModifierFlags.command, NSFindPanelAction.showFindPanel),
+                                           ("Find Next", "g", .command, .next),
+                                           ("Find Previous", "g", [.command, .shift], .previous),
+                                           ("Use Selection for Find", "e", .command, .setFindString)] {
+            let item = find.addItem(withTitle: title, action: #selector(findAction(_:)), keyEquivalent: key)
+            item.keyEquivalentModifierMask = mods
+            item.tag = Int(action.rawValue)
+            item.target = self
+        }
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Find", action: nil, keyEquivalent: "").submenu = find
 
         let scriptMenu = submenu("Script")
         let polish = scriptMenu.addItem(withTitle: "Polish with Apple Intelligence…", action: #selector(polishAction), keyEquivalent: "p")
         polish.keyEquivalentModifierMask = [.command, .shift]
         polish.target = self
+
+        scriptMenu.addItem(withTitle: "Remove Markdown Marks", action: #selector(markdownAction), keyEquivalent: "").target = self
 
         let prompter = submenu("Prompter")
         prompter.delegate = self
@@ -915,8 +1073,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func memorizeAction(_ sender: NSMenuItem) { model.memorize = sender.tag }
     @objc private func newFolderAction() { library.newFolder(); editor.show() }
     @objc private func importAction() { editor.show(); library.importWithPanel() }
+    @objc private func exportAction() { editor.show(); library.exportWithPanel() }
+    @objc private func duplicateAction() { if let id = library.selected { library.duplicate(id); editor.show() } }
+    @objc private func trashAction() {   // asks first, as the sidebar's Move to Trash does
+        guard let doc = library.docs.first(where: { $0.id == library.selected }) else { return }
+        editor.show(); library.pendingDelete = doc
+    }
+    /// The folder of the open script; outside any folder there is nothing to rename or remove.
+    @objc private func renameFolderAction() {
+        let folder = library.selectedFolder
+        guard !folder.isEmpty else { NSSound.beep(); return }
+        editor.show(); library.renaming = folder; library.renameText = folder
+    }
+    /// The script and folder items are greyed out when there is nothing for them to act on.
+    @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(duplicateAction), #selector(trashAction): return library.selected != nil
+        case #selector(exportAction): return !model.script.isEmpty
+        case #selector(markdownAction): return ScriptLibrary.plainMarkdown(model.script) != model.script
+        case #selector(renameFolderAction), #selector(removeFolderAction): return !library.selectedFolder.isEmpty
+        default: return true
+        }
+    }
+    @objc private func removeFolderAction() {
+        let folder = library.selectedFolder
+        guard !folder.isEmpty else { NSSound.beep(); return }
+        library.removeFolder(folder)
+    }
     @objc private func dictateAction() { editor.dictate() }
     @objc private func polishAction() { editor.showPolish() }
+    @objc private func markdownAction() { editor.removeMarkdown() }
+    @objc private func findAction(_ sender: NSMenuItem) { editor.find(sender) }
 
     /// The menu's key equivalent for a shortcut, so menus show what the person chose.
     static func menuKey(_ c: KeyCombo) -> (String, NSEvent.ModifierFlags) {
@@ -945,8 +1132,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func voiceAction() { model.voiceFollow.toggle() }
     @objc private func ghostAction() { model.ghost.toggle() }
     @objc private func borderAction() { model.border.toggle() }
-    @objc private func fasterAction() { model.speed = min(model.speed + 3, 90) }
-    @objc private func slowerAction() { model.speed = max(model.speed - 3, 3) }
+    @objc private func fasterAction() { changeSpeed(faster: true) }
+    @objc private func slowerAction() { changeSpeed(faster: false) }
+
+    /// From a shortcut or the menu, while reading: the pill says what the speed now is.
+    private func changeSpeed(faster: Bool) {
+        model.changeSpeed(faster: faster)
+        model.showFlash(model.voiceFollow ? "Follow My Voice is on" : model.paceLabel)
+    }
     @objc private func largerAction() { model.fontSize = min(model.fontSize + 2, 44) }
     @objc private func smallerAction() { model.fontSize = max(model.fontSize - 2, 12) }
     @objc private func sizeAction(_ sender: NSMenuItem) { model.sizePreset = sender.tag }
@@ -957,7 +1150,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: show / hide
 
     private func targetScreen() -> NSScreen? {
-        NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main ?? NSScreen.screens.first
+        let screens = NSScreen.screens
+        let builtIn: [Bool] = screens.map { screen in
+            guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return false }
+            return CGDisplayIsBuiltin(id.uint32Value) != 0
+        }
+        guard let i = Self.screenIndex(notched: screens.map { $0.safeAreaInsets.top > 0 }, builtIn: builtIn, external: model.externalDisplay) else {
+            return NSScreen.main
+        }
+        return screens[i]
+    }
+
+    /// The screen the prompter opens on: under the notch, or, when asked, the first external display
+    /// (one with its own camera; a laptop without a notch is built in but has none). Either way it
+    /// falls back to the other kind, then the first.
+    static func screenIndex(notched: [Bool], builtIn: [Bool], external: Bool) -> Int? {
+        if external, let i = builtIn.firstIndex(of: false) { return i }
+        return notched.firstIndex(of: !external) ?? (notched.isEmpty ? nil : 0)
     }
 
     private func computeMetrics(for screen: NSScreen) -> StageMetrics {
@@ -973,6 +1182,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func relayout() {
         guard let screen = targetScreen() else { return }
+        // the progress widget goes with the prompter, also when a display comes or goes
+        if model.widget { widgetPanel.place(on: screen, ghost: model.ghost && SelfTest.dir == nil && SelfTest.liveArgs == nil) }
         metrics = computeMetrics(for: screen)
         let size = metrics.panelSize
         let frame = NSRect(x: screen.frame.midX - size.width / 2, y: screen.frame.maxY - size.height, width: size.width, height: size.height)
@@ -992,9 +1203,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.sharingType = model.ghost && SelfTest.dir == nil && SelfTest.liveArgs == nil ? .none : .readOnly   // a self-test run may be screen-recorded
         // one hosting view for as long as the notch is the same: size changes then animate inside it,
         // and the open animation always has a rendered start state
-        if hostedMetrics?.notchW != metrics.notchW || hostedMetrics?.notchH != metrics.notchH || panel.contentView == nil {
+        // ... and the same Reduce Motion setting, which can be switched while the app runs
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if hostedMetrics?.notchW != metrics.notchW || hostedMetrics?.notchH != metrics.notchH || hostedReduceMotion != reduceMotion || panel.contentView == nil {
+            hostedReduceMotion = reduceMotion
             let root = PrompterRoot(model: model, notchW: metrics.notchW, notchH: metrics.notchH,
-                                    reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+                                    reduceMotion: reduceMotion)
             let host = FirstClickHostingView(rootView: root)
             host.sizingOptions = []
             panel.contentView = host
@@ -1051,6 +1265,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let c = ShortcutStore.shared.combo(a)
             return HotKeys.shared.register(key: c.key, modifiers: c.mods) { [weak self] in self?.run(a) }
         }
+        // presenter clickers send plain Page Down / Page Up; taken only while the prompter shows
+        if model.clicker {
+            readingKeys += [(kVK_PageDown, 1), (kVK_PageUp, -1)].map { key, direction in
+                HotKeys.shared.register(key: key, modifiers: 0) { [weak self] in self?.model.page(direction) }
+            }
+        }
     }
 
     private func cameraChanged(_ on: Bool) {
@@ -1060,15 +1280,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func show() {
-        model.elapsed = 0
-        model.elapsedSeconds = 0
+        model.beginShowing()
         relayout()
-        if model.widget, let screen = targetScreen() { widgetPanel.place(on: screen, ghost: model.ghost && SelfTest.dir == nil && SelfTest.liveArgs == nil) }
         guard let panel else { return }
         panel.orderFrontRegardless()
         panel.displayIfNeeded()
         // start the pour only after the closed state has been drawn once
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) { self.model.shown = true }
+        showHideCount += 1
+        let thisShow = showHideCount
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
+            guard thisShow == self.showHideCount else { return }   // hidden again in the meantime
+            self.model.shown = true
+        }
         lastTick = CACurrentMediaTime()
         if link == nil {
             // driven by the display's own refresh (60 or 120 Hz), so every frame lands on a screen refresh
@@ -1084,6 +1307,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func hide() {
         model.shown = false
+        keepScreenOn(false)
         shownByCamera = false
         captionEngine.stop()
         widgetPanel.retire()
@@ -1091,8 +1315,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel?.ignoresMouseEvents = true
         voice.stop()
         readingKeys.forEach(HotKeys.shared.unregister); readingKeys = []
+        showHideCount += 1
+        let thisHide = showHideCount
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-            guard let self, !self.model.shown else { return }
+            guard let self, thisHide == self.showHideCount, !self.model.shown else { return }   // not if shown again since
             self.panel?.orderOut(nil)
             self.link?.invalidate(); self.link = nil
         }
@@ -1110,6 +1336,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         model.tick(dt: min(max(now - lastTick, 0), 0.1), now: now)
         lastTick = now
+        keepScreenOn(model.keepsScreenOn(now: now))
+    }
+
+    private var screenOn: NSObjectProtocol?
+    private func keepScreenOn(_ on: Bool) {
+        guard on != (screenOn != nil) else { return }
+        if let held = screenOn { ProcessInfo.processInfo.endActivity(held); screenOn = nil } else {
+            screenOn = ProcessInfo.processInfo.beginActivity(options: [.idleDisplaySleepDisabled, .userInitiated], reason: "The prompter is showing")
+        }
     }
 
     private func startVoice() {
@@ -1140,6 +1375,21 @@ enum Preview {
         }
         for f in 0...60 { shot(String(format: "open-%02d", f), PrompterLiquid(f: CGFloat(f), closing: false, m: m)) }
         for f in 0...30 { shot(String(format: "close-%02d", f), PrompterLiquid(f: CGFloat(f), closing: true, m: m)) }
+    }
+
+    /// Which half of the prompter a short line stands in, from a drawing of it.
+    @MainActor static func textSide(of text: String) -> String {
+        let model = Prompter(loadFromDisk: false, defaults: UserDefaults(suiteName: "com.alexwang.notchscript.check") ?? .standard)
+        model.script = text
+        let r = ImageRenderer(content: ScrollingText(model: model, live: model.live, H: model.bodyHeight).background(Color.black))
+        guard let tiff = r.nsImage?.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) else { return "nothing" }
+        var left = 0, right = 0
+        for y in stride(from: 0, to: rep.pixelsHigh, by: 2) {
+            for x in stride(from: 0, to: rep.pixelsWide, by: 2) where (rep.colorAt(x: x, y: y)?.brightnessComponent ?? 0) > 0.7 {
+                if x < rep.pixelsWide / 2 { left += 1 } else { right += 1 }
+            }
+        }
+        return left == right ? "nothing" : left > right ? "left" : "right"
     }
 
     @MainActor static func render(to dir: String, text: String) {
@@ -1298,47 +1548,246 @@ enum SelfTest {
     /// Quick checks of the newer features, on a throw-away model state; results go into the report.
     static func featureChecks(_ m: Prompter) -> [String: Any] {
         var r: [String: Any] = [:]
+        // a failed save is reported, not lost in silence
+        let nowhere = URL(fileURLWithPath: "/nonexistent-\(UUID().uuidString)/script.txt")
+        let ok = FileManager.default.temporaryDirectory.appendingPathComponent("ns-save-\(UUID().uuidString).txt")
+        r["saveProblem"] = ScriptLibrary.save("words", to: nowhere) != nil && ScriptLibrary.save("words", to: ok) == nil
+        r["saveKeepsWords"] = ScriptLibrary.checkSaveKeepsWords()
+        try? FileManager.default.removeItem(at: ok)
+        // and through the library: a folder that cannot be written to is said once, and cleared when saving works again
+        let chosenBefore = UserDefaults.standard.string(forKey: "selectedScript")
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("ns-lib-\(UUID().uuidString)", isDirectory: true)
+        let scratch = Prompter(loadFromDisk: false)
+        let lib = ScriptLibrary(model: scratch, directory: folder)
+        let fm = FileManager.default
+        try? fm.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        scratch.script = "Edited while the folder is read-only"
+        lib.flush()
+        let failed = !(lib.saveProblem ?? "").isEmpty
+        lib.saveProblem = ""                                  // as the alert's OK does
+        scratch.script = "Edited again, still read-only"
+        lib.flush()
+        let quietSecondTime = lib.saveProblem == ""
+        try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        scratch.script = "Edited after it is writable"
+        lib.flush()
+        let cleared = lib.saveProblem == nil
+        try? fm.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        lib.create(text: "Imported into a read-only folder")
+        let createReported = !(lib.saveProblem ?? "").isEmpty
+        try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        r["saveProblemLibrary"] = "\(failed),\(quietSecondTime),\(cleared),\(createReported)"
+        try? fm.removeItem(at: folder)
+        UserDefaults.standard.set(chosenBefore, forKey: "selectedScript")
         // sections: three paragraphs separated by blank lines
+        r["safeMoves"] = ScriptLibrary.checkSafeMoves()
         m.script = "One two three four.\n\nFive six seven eight.\n\nNine ten eleven twelve."
+        r["pauseHoldsVoice"] = Prompter.checkPauseHoldsVoice()
         m.rebuild(resetPosition: true)
+        r["cjkWidth"] = checkCJKWidth()
         r["sections"] = m.sectionStarts.count
+        // library search looks inside the scripts, not just at their first lines
+        let found = ScriptDoc(id: "x", folder: "", title: "Quarterly update", words: 9, modified: .now,
+                              text: "Quarterly update\n\nThe café budget is fine.")
+        r["searchText"] = [found.matches("CAFE"), found.matches("budget"), found.matches("quarterly"), !found.matches("pizza"), found.matches(" ")]
+            .allSatisfy { $0 }
         func line() -> Int { Int((m.scrollDestination / m.lineHeight).rounded()) }
+        r["importGuard"] = ScriptLibrary.checkLooksImportable()
         m.jumpSection(1); let l1 = line()
+        r["importOther"] = checkImportOther()
+        r["textEncodings"] = checkTextEncodings()
         m.jumpSection(1); let l2 = line()
+        r["mixedLocale"] = checkMixedLocale()
         m.jumpSection(-1); let l3 = line()
+        r["ideographicSpace"] = checkIdeographicSpace()
         r["sectionJumps"] = "\(l1),\(l2),\(l3)"
+        // a presenter clicker page: all but one of the lines shown, and back
+        m.script = String(repeating: "Words to read out loud on a line. ", count: 80)
+        m.rebuild(resetPosition: true)
+        m.restart()   // no glide left over from the checks above
+        m.restart()   // no glide left over from the checks above
+        m.page(1); let down = line()
+        m.page(-1); let up = line()
+        r["clickerPage"] = "\(down),\(up) of \(Int(m.visibleLines))"
         // memorise: roughly a quarter / half / three quarters of 400 words hidden
+        r["captionSettings"] = checkCaptionSettings()   // (not part of memorise: a caption note links to its Privacy pane)
         var shares: [Int] = []
+        r["polishChunksChinese"] = checkPolishChunksChinese()
         for level in 1...3 {
             m.memorize = level
             shares.append((0..<400).filter { m.hidden($0) }.count * 100 / 400)
         }
+        r["polishResultFits"] = checkPolishResultFits()
         m.memorize = 4; shares.append((0..<400).filter { m.hidden($0) }.count * 100 / 400)
+        r["pdfImport"] = checkPDFImport()
         m.memorize = 0
+        r["polishLineEndings"] = checkPolishLineEndings()
         r["memorisePercent"] = shares.map(String.init).joined(separator: ",")
+        // which screen: the notch by default, an external display when asked, falling back either way
+        r["screenChoice"] = [
+            AppDelegate.screenIndex(notched: [false, true], builtIn: [false, true], external: false) == 1,
+            AppDelegate.screenIndex(notched: [true, false], builtIn: [true, false], external: true) == 1,
+            AppDelegate.screenIndex(notched: [true], builtIn: [true], external: true) == 0,
+            AppDelegate.screenIndex(notched: [false], builtIn: [true], external: false) == 0,
+            AppDelegate.screenIndex(notched: [], builtIn: [], external: false) == nil,
+            // a laptop without a notch, listed first, and an external display
+            AppDelegate.screenIndex(notched: [false, false], builtIn: [true, false], external: true) == 1,
+        ].allSatisfy { $0 }
+        r["screens"] = NSScreen.screens.count
         // timer target
+        r["subtitleImport"] = checkSubtitleImport()
         m.targetMinutes = 3; r["targetSeconds"] = m.targetSeconds; m.targetMinutes = 0
+        // showing again mid-script keeps the talk timer; from the top it starts again
+        do {
+            m.script = String(repeating: "Words to read out loud. ", count: 60)
+            m.rebuild(resetPosition: true)
+            m.elapsed = 30; m.elapsedSeconds = 30
+            m.nudge(by: m.lineHeight * 3)
+            m.beginShowing(); let kept = m.elapsedSeconds
+            m.restart(); m.elapsed = 30; m.elapsedSeconds = 30
+            m.beginShowing(); let fromTop = m.elapsedSeconds
+            m.nudge(by: m.maxScroll); m.elapsed = 30; m.elapsedSeconds = 30
+            m.beginShowing(); let afterEnd = m.elapsedSeconds
+            r["reshowKeepsTimer"] = kept == 30 && fromTop == 0 && afterEnd == 0
+            m.elapsed = 0; m.elapsedSeconds = 0
+        }
         // settings that change the layout
+        r["importAlias"] = checkImportAlias()
         m.widthPt = 520; m.lineCount = 4
+        r["pptxNotes"] = checkPPTXNotes()
         r["layout"] = "\(Int(m.bodyWidth))x\(Int(m.bodyHeight)) lines \(Int(m.visibleLines))"
+        r["countInNotIdle"] = m.checkCountInNotIdle()
+        // count-in: nothing moves for the first 3 seconds from the top, then the scroll starts
+        do {
+            let was = (m.shown, m.paused, m.startDelay, m.voiceState, m.elapsed)
+            m.script = String(repeating: "Words to read out loud on a line. ", count: 80)
+            m.rebuild(resetPosition: true)
+            m.restart()   // no glide left over from the checks above
+            m.voiceState = .off; m.paused = false; m.shown = true; m.startDelay = 3; m.elapsed = 0
+            var t = CACurrentMediaTime()
+            for _ in 0..<120 { t += 1.0 / 60; m.tick(dt: 1.0 / 60, now: t) }   // 2 s
+            let still = m.scrollY == 0
+            for _ in 0..<120 { t += 1.0 / 60; m.tick(dt: 1.0 / 60, now: t) }   // 4 s
+            r["countIn"] = still && m.scrollY > 0
+            (m.shown, m.paused, m.startDelay, m.voiceState, m.elapsed) = was
+            m.restart()
+        }
         m.widthPt = 446; m.lineCount = 3
+        r["radicalKeys"] = checkRadicalKeys()
+        r["numberKeys"] = ScriptParser.checkNumberKeys(m)
         // fonts all resolve
         r["fonts"] = (0...4).map { i -> String in m.fontStyle = i; return m.nsFont.fontName }.joined(separator: " | ")
+        // a microphone problem is kept for the window after the prompter closes, and cleared once listening works
+        let voiceBefore = m.voiceState
+        let why = "Microphone access is off. Turn it on in System Settings › Privacy & Security › Microphone."
+        m.voiceState = .denied(why); m.voiceState = .off
+        let kept = m.voiceProblem == why
+        m.voiceState = .denied(why)
+        let followBefore = m.voiceFollow
+        m.voiceFollow.toggle(); m.voiceFollow = followBefore
+        let clearedByToggle = m.voiceProblem == nil
+        m.voiceState = .denied(why)
+        m.voiceState = .following
+        r["voiceProblem"] = kept && clearedByToggle && m.voiceProblem == nil && Prompter.privacySettings(for: why) != nil
+            && Prompter.privacySettings(for: "No microphone was found.") == nil
+            && Prompter.privacySettings(for: Prompter.speechOff)?.absoluteString.hasSuffix("Privacy_SpeechRecognition") == true
+            && Prompter.speechTurnedOff(.denied) && Prompter.speechTurnedOff(.restricted) && !Prompter.speechTurnedOff(.authorized) && !Prompter.speechTurnedOff(.notDetermined)
+        m.voiceState = voiceBefore
         m.fontStyle = 0
+        // at a fixed speed the time follows the scroll: half the speed, twice the time
+        m.script = String(repeating: "Words to read out loud on a line. ", count: 80)
+        m.rebuild(resetPosition: true)
+        let speedWas = m.speed
+        m.speed = 20; let at20 = m.scrollSeconds
+        m.speed = 10; let at10 = m.scrollSeconds
+        m.speed = speedWas
+        r["scrollSeconds"] = "\(at20),\(at10) words \(m.estimatedSeconds)"
+        // the progress widget's "of m:ss" is the same total as the timer pill's
+        let voiceWas = m.voiceState
+        m.voiceState = .off
+        r["widgetTotal"] = m.targetSeconds == m.elapsedSeconds + m.scrollSecondsLeft && m.targetSeconds != m.estimatedSeconds
+        m.voiceState = voiceWas
         // import: write a Word file with AppKit, read it back through the importer
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("ns-import-\(UUID().uuidString).docx")
+        r["outsideChanges"] = ScriptLibrary.checkOutsideChanges()
         let doc = NSAttributedString(string: "Imported heading\n\nThe body of an imported Word file.")
+        r["importDocOdt"] = [("doc", NSAttributedString.DocumentType.docFormat), ("odt", .openDocument)].map { ext, type -> Bool in
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("ns-import-\(UUID().uuidString).\(ext)")
+            defer { try? FileManager.default.removeItem(at: file) }
+            guard let data = try? doc.data(from: NSRange(location: 0, length: doc.length), documentAttributes: [.documentType: type]),
+                  (try? data.write(to: file)) != nil else { return false }
+            return ScriptLibrary.readText(file)?.contains("imported Word file") == true
+                && ScriptLibrary.importTypes.contains { file.pathExtension == $0.preferredFilenameExtension }
+        }.map(String.init).joined(separator: ",")
         if let data = try? doc.data(from: NSRange(location: 0, length: doc.length), documentAttributes: [.documentType: NSAttributedString.DocumentType.officeOpenXML]) {
             try? data.write(to: tmp)
             r["importDocx"] = ScriptLibrary.readText(tmp)?.contains("imported Word file") == true
             try? FileManager.default.removeItem(at: tmp)
+            r["autosaveOnce"] = ScriptLibrary.checkAutosaveOnce()
         }
+        // Word paragraphs (one line break apart) become sections
+        r["wordParagraphSections"] = ScriptLibrary.paragraphsAsSections("Intro\nFirst para.\nSecond para.\n\nAfter empty.") == "Intro\n\nFirst para.\n\nSecond para.\n\nAfter empty."
+        // a Chinese text file saved as GBK, and one saved as UTF-16 by Notepad
+        let gbk = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)))
+        r["importEncodings"] = [gbk, String.Encoding.utf16].map { enc -> Bool in
+            let f = FileManager.default.temporaryDirectory.appendingPathComponent("ns-enc-\(UUID().uuidString).txt")
+            defer { try? FileManager.default.removeItem(at: f) }
+            guard let data = "你好世界, hello".data(using: enc), (try? data.write(to: f)) != nil else { return false }
+            return ScriptLibrary.readText(f) == "你好世界, hello"
+        }.allSatisfy { $0 }
+        // a script file put in the library folder in GBK opens with its words, not empty
+        let chosen = UserDefaults.standard.string(forKey: "selectedScript")
+        let libDir = FileManager.default.temporaryDirectory.appendingPathComponent("ns-gbk-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: libDir, withIntermediateDirectories: true)
+        try? "你好世界\n\n第二段".data(using: gbk)?.write(to: libDir.appendingPathComponent("gbk.txt"))
+        let gbkModel = Prompter(loadFromDisk: false)
+        let gbkLib = ScriptLibrary(model: gbkModel, directory: libDir)
+        r["libraryEncodings"] = gbkLib.docs.first?.title == "你好世界" && gbkModel.script == "你好世界\n\n第二段"
+        try? FileManager.default.removeItem(at: libDir)
+        UserDefaults.standard.set(chosen, forKey: "selectedScript")
+        // a bigger font keeps the reader on the same words
+        let savedSize = m.fontSize
+        m.script = (1...60).map { "Paragraph \($0) has a few words in it." }.joined(separator: "\n\n")
+        m.fontSize = 24
+        m.scrollY = CGFloat(30) * m.lineHeight
+        let wordBefore = m.lines[30].tokens.lowerBound
+        m.fontSize = 40
+        r["fontChangeKeepsPlace"] = m.lineOfToken[wordBefore] == Int((m.scrollY / m.lineHeight).rounded())
+        r["folderRenameClash"] = ScriptLibrary.checkFolderRenameClash()
+        m.fontSize = savedSize
+        // Markdown: marks are dropped, a rule still splits sections, "a - b" and 2*3*4 survive
+        r["importMarkdown"] = ScriptLibrary.plainMarkdown("# Title ##\n\nSome **bold** and *soft* words, see [the notes](http://x.y).\n\n---\n\n- one\n2. two\n> said\n\nSo a - b, 2*3*4 and `code`.\n1999. That year.")
+            == "Title\n\nSome bold and soft words, see the notes.\n\n\n\none\ntwo\nsaid\n\nSo a - b, 2*3*4 and code.\n1999. That year." 
         // shortcut names
         r["shortcutDisplay"] = ShortcutAction.allCases.map { ShortcutStore.shared.combo($0).display }.joined(separator: " ")
+        // a speed shortcut says the new speed in the pill
+        r["speedLabel"] = [20, 23, 3, 90].map { Prompter.speedLabel($0) }.joined(separator: ",")
         // camera and Apple Intelligence: just that they answer
         r["cameraInUse"] = CameraWatcher.cameraInUse()
+        // Show in Finder picks the file, or the nearest folder that is still there
+        let here = FileManager.default.temporaryDirectory
+        r["finderTarget"] = ScriptLibrary.finderTarget(here.appendingPathComponent("gone-\(UUID().uuidString)/x.txt")).standardizedFileURL == here.standardizedFileURL
         r["polishAvailable"] = Polisher.unavailableReason() ?? "yes"
+        // hide when idle: never while the text is still scrolling, but once it has stopped
+        do {
+            let was = (m.shown, m.paused, m.autoHideSeconds, m.onAutoHide, m.voiceState)
+            var hides = 0
+            m.script = String(repeating: "A line of words to read out loud. ", count: 120)
+            m.rebuild(resetPosition: true)
+            m.voiceState = .off; m.paused = false; m.shown = true; m.autoHideSeconds = 5
+            m.onAutoHide = { hides += 1 }
+            var t = CACurrentMediaTime()
+            m.markActivity()
+            for _ in 0..<600 { t += 1.0 / 60; m.tick(dt: 1.0 / 60, now: t) }   // 10 s of scrolling
+            let whileScrolling = hides
+            m.paused = true
+            for _ in 0..<480 { t += 1.0 / 60; m.tick(dt: 1.0 / 60, now: t) }   // 8 s paused
+            r["idleHideWhileScrolling"] = whileScrolling
+            r["idleHideAfterPause"] = hides
+            (m.shown, m.paused, m.autoHideSeconds, m.onAutoHide, m.voiceState) = was
+        }
         r["polishChunks"] = Polisher.chunks(String(repeating: "word ", count: 250) + "\n\n" + String(repeating: "more ", count: 250)).count
+        r["sidebarSpeakingTime"] = [10, 75, 450, 1234].map { ScriptDoc.speakingTime(words: $0) } == ["", " · 1 min", " · 3 min", " · 8 min"]
         return r
     }
 
@@ -1350,7 +1799,12 @@ enum SelfTest {
         m.rebuild(resetPosition: true)
         m.speed = 20
         var report: [String: Any] = [:]
+        report["speedSlider"] = VoiceState.checkUsesSpeed()
         report["checks"] = featureChecks(m)
+        report["bracketNotes"] = ScriptParser.checkBracketNotes()
+        m.script = "Good evening [pause] everyone\n\n大家好【看观众】今天"
+        report["noteTokens"] = m.noteTokens.sorted().map { m.tokens[$0].text }.joined(separator: " ")
+        report["notesStayVisible"] = m.checkNotesStayVisible()
         m.script = script
         m.rebuild(resetPosition: true)
         var shots = 0
@@ -1448,7 +1902,11 @@ enum SelfTest {
             report["hideCallMs"] = ((CACurrentMediaTime() - t0) * 1e5).rounded() / 100
             for i in 0..<8 { at(0.02 + Double(i) * 0.06) { snap(String(format: "close-%02d", i)) } }
         }
-        at(16.3) {
+        // the panel is ordered out 0.5 s after hiding; on a busy machine (GitHub's runners) wait up to 3 s more
+        func whenHidden(_ tries: Int = 30, _ f: @escaping () -> Void) {
+            if tries > 0, app.panelForTest?.isVisible == true { at(0.1) { whenHidden(tries - 1, f) } } else { f() }
+        }
+        at(16.3) { whenHidden {
             report["closeAnimation"] = stats(app.frameIntervals)
             report["panelVisibleAfterHide"] = app.panelForTest?.isVisible ?? false
             report["shots"] = shots
@@ -1456,6 +1914,6 @@ enum SelfTest {
                 try? data.write(to: URL(fileURLWithPath: dir).appendingPathComponent("report.json"))
             }
             NSApp.terminate(nil)
-        }
+        } }
     }
 }

@@ -56,8 +56,24 @@ final class CameraWatcher {
 
 /// Captions of what the Mac is playing — the other people in a call — shown in the prompter.
 /// The sound comes from ScreenCaptureKit (macOS asks once for Screen & System Audio Recording);
-/// the words come from Apple's speech recogniser, on the Mac itself when the language allows.
+/// the words come from Apple's speech recogniser, always on the Mac itself.
 final class CaptionEngine: NSObject, SCStreamOutput, SCStreamDelegate {
+    static let speechOff = "Turn on Speech Recognition for NotchScript in System Settings › Privacy & Security."
+    static let screenOff = "Captions need Screen & System Audio Recording for NotchScript in System Settings › Privacy & Security."
+    /// The Privacy pane that fixes a caption note, when the note is about a permission.
+    static func settings(for note: String) -> URL? {
+        let pane = note == speechOff ? "Privacy_SpeechRecognition" : note == screenOff ? "Privacy_ScreenCapture" : nil
+        return pane.flatMap { URL(string: "x-apple.systempreferences:com.apple.preference.security?\($0)") }
+    }
+
+    /// Only a recogniser that works on the Mac itself: what other people say in a call is never sent away.
+    static func onDeviceRecognizer(for locale: Locale) -> SFSpeechRecognizer? {
+        SFSpeechRecognizer(locale: locale).flatMap { $0.supportsOnDeviceRecognition ? $0 : nil }
+    }
+    static func notOnThisMac(_ locale: Locale) -> String {
+        "Captions in \(Locale(identifier: "en").localizedString(forIdentifier: locale.identifier) ?? locale.identifier) can’t be made on this Mac, and NotchScript doesn’t send sound anywhere else."
+    }
+
     var onText: ((String) -> Void)?
     var onNote: ((String?) -> Void)?
 
@@ -81,10 +97,14 @@ final class CaptionEngine: NSObject, SCStreamOutput, SCStreamDelegate {
             DispatchQueue.main.async {
                 guard self.running else { return }
                 guard status == .authorized else {
-                    self.onNote?("Turn on Speech Recognition for NotchScript in System Settings › Privacy & Security.")
+                    self.onNote?(Self.speechOff)
                     return
                 }
-                self.recognizer = SFSpeechRecognizer(locale: locale) ?? SFSpeechRecognizer()
+                guard let recognizer = Self.onDeviceRecognizer(for: locale) else {
+                    self.onNote?(Self.notOnThisMac(locale))
+                    return
+                }
+                self.recognizer = recognizer
                 Task { await self.startCapture() }
             }
         }
@@ -103,7 +123,7 @@ final class CaptionEngine: NSObject, SCStreamOutput, SCStreamDelegate {
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
             guard let display = content.displays.first else {
-                await MainActor.run { self.onNote?("No display was found to listen to.") }
+                await MainActor.run { self.onNote?("No display was found to listen to. Connect a display, then turn captions on again.") }
                 return
             }
             let cfg = SCStreamConfiguration()
@@ -121,14 +141,17 @@ final class CaptionEngine: NSObject, SCStreamOutput, SCStreamDelegate {
             try await s.startCapture()
             await MainActor.run {
                 guard self.running else { Task { try? await s.stopCapture() }; return }
+                // hiding and showing again quickly starts a second capture before the first one is up:
+                // keep only one, or the first runs on unseen, feeding the same captions twice
+                if let old = self.stream, old !== s { Task { try? await old.stopCapture() } }
                 self.stream = s
                 self.onNote?(nil)
                 self.beginRecognition()
             }
         } catch {
-            await MainActor.run {
-                self.onNote?("Captions need Screen & System Audio Recording for NotchScript in System Settings › Privacy & Security.")
-            }
+            // only a missing permission gets the permission message; anything else says what went wrong
+            let note = CGPreflightScreenCaptureAccess() ? "Captions could not start: \(error.localizedDescription)" : Self.screenOff
+            await MainActor.run { self.onNote?(note) }
         }
     }
 
@@ -142,7 +165,7 @@ final class CaptionEngine: NSObject, SCStreamOutput, SCStreamDelegate {
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.shouldReportPartialResults = true
         req.addsPunctuation = true
-        if recognizer.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
+        req.requiresOnDeviceRecognition = true
         lock.lock(); request?.endAudio(); request = req; lock.unlock()
         task = recognizer.recognitionTask(with: req) { [weak self] result, error in
             guard let self else { return }
@@ -209,12 +232,16 @@ enum Polisher {
 
     /// Paragraph groups of a few hundred words each, so every request stays well inside the model's limit.
     static func chunks(_ text: String) -> [String] {
-        let paras = text.components(separatedBy: "\n\n")
+        let paras = paragraphs(text)
         var out: [String] = []
         var cur: [String] = []
         var words = 0
         for p in paras {
-            let n = p.split(whereSeparator: \.isWhitespace).count
+            // counted as words, not as runs between spaces: a Chinese paragraph has no spaces at all
+            var n = 0
+            p.enumerateSubstrings(in: p.startIndex..<p.endIndex, options: [.byWords, .substringNotRequired]) { _, r, _, _ in
+                if !p[r].allSatisfy(\.isWhitespace) { n += 1 }
+            }
             if words + n > 300 && !cur.isEmpty { out.append(cur.joined(separator: "\n\n")); cur = []; words = 0 }
             cur.append(p); words += n
         }

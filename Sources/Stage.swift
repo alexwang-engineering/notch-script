@@ -7,7 +7,10 @@ struct StageMetrics: Equatable {
     var bodyW: CGFloat
     var bodyH: CGFloat
     static let margin: CGFloat = 30
-    var totalH: CGFloat { notchH + bodyH }
+    /// The band at the top for the timer and buttons: the notch's height, and on a screen without a
+    /// notch (an external display, a closed lid, a Mac without one) still room for the top bar.
+    var topH: CGFloat { max(notchH, 30) }
+    var totalH: CGFloat { topH + bodyH }
     var panelSize: CGSize { CGSize(width: bodyW + 2 * Self.margin, height: totalH + Self.margin) }
 }
 
@@ -342,11 +345,16 @@ extension View {
     /// Liquid Glass in the given shape (macOS 26+), tinted dark so white text stays easy to read;
     /// a blurred view of the desktop before that.
     @ViewBuilder func darkGlass<S: Shape>(in shape: S, tint: Double = 0.42) -> some View {
+        // glassEffect exists only in the macOS 26 SDK (Swift 6.2); older SDKs build the fallback.
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             self.glassEffect(.regular.tint(Color.black.opacity(tint)), in: shape)
         } else {
             self.background(BehindWindowBlur().clipShape(shape))
         }
+        #else
+        self.background(BehindWindowBlur().clipShape(shape))
+        #endif
     }
 }
 
@@ -354,7 +362,8 @@ extension View {
 struct WaveLayer: View {
     var m: StageMetrics
     @ObservedObject var live: LiveState
-    var body: some View { ColourWave(m: m, level: live.level, phase: live.phase) }
+    // Reduce Motion: the wave holds its shape and only rises and falls with your voice
+    var body: some View { ColourWave(m: m, level: live.level, phase: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : live.phase) }
 }
 
 /// The script text. Only this view follows the scroll position each frame; the lines themselves are a
@@ -385,7 +394,7 @@ struct ScrollingText: View {
             // moved by fractions of a pixel at render time: a whole-pixel offset made the text step
             // 2-2-2-3 pixels per frame, which reads as a faint judder
             .visualEffect { content, _ in content.offset(y: dy) }
-            .environment(\.layoutDirection, model.rtl ? .rightToLeft : .leftToRight)
+            .environment(\.layoutDirection, model.readsRightToLeft ? .rightToLeft : .leftToRight)
             // (no animation on the word being read: re-animating the block several times a second kept it
             // re-rendering on whole pixels, which brought the stepping back while following a voice)
             .animation(Motion.ui(.smooth(duration: 0.35)), value: model.textColor)
@@ -418,7 +427,7 @@ struct LinesBlock: View, Equatable {
                     NotchStage.lineText(model, i)
                         .lineLimit(1)
                         .fixedSize()
-                        .frame(width: model.textWidth, height: lh, alignment: model.rtl ? .trailing : .leading)
+                        .frame(width: model.textWidth, height: lh, alignment: .leading)   // the reading side: the layout direction already turns it round
                         // each line is drawn into its own layer once and reused while it stays in view
                         .drawingGroup()
                 }
@@ -506,10 +515,25 @@ struct TopBar: View {
 
     private static let grey = Color.white.opacity(0.46)
 
+    /// Where things stand in the room beside the notch, which a narrow prompter has little of: the
+    /// buttons' distances from the right edge (no settings button when there is only room for two), and the pill's start.
+    struct Arrangement: Equatable {
+        var room: CGFloat, pause: CGFloat, settings: CGFloat?, close: CGFloat = 15, home: Bool, pill: CGFloat
+        init(_ m: StageMetrics) {
+            room = m.notchH > 0 ? (m.bodyW - m.notchW) / 2 : m.bodyW / 2
+            pause = room >= 122 ? 107 : room >= 76 ? 63 : 39
+            settings = room >= 122 ? 61 : room >= 76 ? 39 : nil
+            home = room >= 84
+            pill = room >= 122 ? 37 : home ? 27 : 6
+        }
+        /// The first of the texts that fits beside the notch; none leaves the dot alone.
+        func text(_ texts: [String]) -> String { texts.first { pill + TopBar.pillWidth($0) <= room } ?? "" }
+    }
+
     private func clock(_ s: Int) -> String { String(format: "%d:%02d", s / 60, s % 60) }
 
     private var pillDot: Color {
-        if model.paused { return Color.white.opacity(0.35) }
+        if model.paused || model.heldByPointer { return Color.white.opacity(0.35) }
         if model.targetMinutes > 0 {
             let left = model.targetSeconds - model.elapsedSeconds
             if left < 0 { return Color(red: 1.0, green: 0.30, blue: 0.30) }
@@ -522,20 +546,32 @@ struct TopBar: View {
         }
     }
 
-    private var pillText: String {
+    /// What the pill says, with a shorter way to say it for a narrow prompter.
+    private var pillTexts: [String] {
+        let full = fullText
+        let short = full.hasPrefix("Speed ") ? String(full.dropFirst(6)) : full.hasPrefix("Follow My Voice") ? "Voice on"
+            : full.hasSuffix(" words/min") ? full.replacingOccurrences(of: "words/min", with: "wpm")
+            : full.hasPrefix("Section ") ? full.dropFirst(8).replacingOccurrences(of: " of ", with: "/")
+            : full.hasPrefix("Starts in ") ? String(full.dropFirst(10)) : full.contains(":") ? String(full.prefix { $0 != " " }) : full
+        return [full, short]
+    }
+
+    private var fullText: String {
+        if let flash = model.flash { return flash }
         if case .denied = model.voiceState { return "Mic off" }
-        if model.paused { return "Paused" }
+        if model.paused || model.heldByPointer { return "Paused" }
+        if model.countingIn { return "Starts in \(max(Int(model.startDelay) - model.elapsedSeconds, 1))" }
         if model.captions { return "Captions" }
         if model.targetMinutes > 0 {
             // counting down to the target, then counting up past it
             let left = model.targetSeconds - model.elapsedSeconds
             return left >= 0 ? "\(clock(left)) left" : "+\(clock(-left)) over"
         }
-        let total = model.estimatedSeconds
+        let total = model.expectedSeconds
         return total > 0 ? "\(clock(model.elapsedSeconds)) / \(clock(total))" : clock(model.elapsedSeconds)
     }
 
-    private func icon(_ name: String, size: CGFloat = 10.5, dim: Double = 1, action: @escaping () -> Void) -> some View {
+    private func icon(_ name: String, _ label: String, size: CGFloat = 10.5, dim: Double = 1, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: name)
                 .font(.system(size: size, weight: .semibold))
@@ -544,16 +580,22 @@ struct TopBar: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .help(label)
     }
 
     var body: some View {
-        let y = max(m.notchH, 30) / 2
+        let y = m.topH / 2
         let left = m.panelSize.width / 2 - m.bodyW / 2
         let right = m.panelSize.width / 2 + m.bodyW / 2
+        let place = Arrangement(m)
+        let pillText = place.text(pillTexts)
         ZStack(alignment: .topLeading) {
-            icon("house.fill", size: 10, dim: 0.62) { model.onHome?() }
-                .position(x: left + 14, y: y)
-            HStack(spacing: 4) {
+            if place.home {
+                icon("house.fill", "NotchScript window", size: 10, dim: 0.62) { model.onHome?() }
+                    .position(x: left + 14, y: y)
+            }
+            HStack(spacing: pillText.isEmpty ? 0 : 4) {
                 Circle().fill(pillDot).frame(width: 4.5, height: 4.5)
                 Text(pillText)
                     .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
@@ -564,7 +606,7 @@ struct TopBar: View {
             .padding(.horizontal, 7).padding(.vertical, 2.5)
             .background(Capsule().fill(Color.white.opacity(0.07)))
             .fixedSize()
-            .position(x: left + 37 + pillWidth / 2, y: y)
+            .position(x: left + place.pill + Self.pillWidth(pillText) / 2, y: y)
             .animation(Motion.ui(.smooth(duration: 0.35)), value: pillText)
             .animation(Motion.ui(.easeInOut(duration: 0.3)), value: model.paused)
             Button { model.paused.toggle() } label: {
@@ -576,19 +618,22 @@ struct TopBar: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(model.paused ? "Resume" : "Pause")
             .animation(Motion.ui(.smooth(duration: 0.25)), value: model.paused)
-            .position(x: right - 107, y: y)
-            icon("gearshape.fill", size: 11) { model.onSettings?() }
-                .position(x: right - 61, y: y)
-            icon("xmark", size: 10) { model.onClose?() }
-                .position(x: right - 15, y: y)
+            .position(x: right - place.pause, y: y)
+            if let settings = place.settings {
+                icon("gearshape.fill", "Settings", size: 11) { model.onSettings?() }
+                    .position(x: right - settings, y: y)
+            }
+            icon("xmark", "Hide the prompter", size: 10) { model.onClose?() }
+                .position(x: right - place.close, y: y)
         }
         .frame(width: m.panelSize.width, height: m.panelSize.height, alignment: .topLeading)
     }
 
-    private var pillWidth: CGFloat {
+    static func pillWidth(_ text: String) -> CGFloat {
         let font = NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .semibold)
-        return (pillText as NSString).size(withAttributes: [.font: font]).width + 22.5
+        return (text as NSString).size(withAttributes: [.font: font]).width + 22.5
     }
 }
 
@@ -660,7 +705,7 @@ struct NotchStage: View, Animatable {
                                        startPoint: .top, endPoint: .bottom), lineWidth: 1)
                 .opacity(Double(finish))
             VStack(spacing: 0) {
-                Color.clear.frame(height: m.notchH + 4)
+                Color.clear.frame(height: m.topH + 4)
                 ZStack {
                     if model.captions {
                         captionArea(height: areaH)
@@ -699,6 +744,10 @@ struct NotchStage: View, Animatable {
             Spacer(minLength: 0)
             if let note = model.captionNote {
                 Text(note).font(.system(size: 13, weight: .medium)).foregroundColor(.white.opacity(0.6))
+                if let settings = CaptionEngine.settings(for: note) {
+                    Button("Open Privacy Settings") { NSWorkspace.shared.open(settings) }
+                        .buttonStyle(.plain).font(.system(size: 12, weight: .semibold)).foregroundColor(.white.opacity(0.85)).underline()
+                }
             } else if model.captionText.isEmpty {
                 Label("Listening to your Mac…", systemImage: "captions.bubble")
                     .font(.system(size: 13, weight: .medium)).foregroundColor(.white.opacity(0.55))
@@ -717,13 +766,14 @@ struct NotchStage: View, Animatable {
 
     static func lineText(_ model: Prompter, _ i: Int) -> Text {
         let line = model.lines[i]
+        let size = model.fontSize * (line.tokens.first.flatMap { model.shrink[$0] } ?? 1)   // such a word has its line to itself
         let font: Font
         switch model.fontStyle {
-        case 2: font = .system(size: model.fontSize, weight: .medium, design: .monospaced)
-        case 1: font = .system(size: model.fontSize, weight: .semibold)
-        case 3: font = .system(size: model.fontSize, weight: .bold, design: .serif).italic()
-        case 4: font = .system(size: model.fontSize, weight: .bold, design: .rounded)
-        default: font = .system(size: model.fontSize, weight: .bold, design: .serif)
+        case 2: font = .system(size: size, weight: .medium, design: .monospaced)
+        case 1: font = .system(size: size, weight: .semibold)
+        case 3: font = .system(size: size, weight: .bold, design: .serif).italic()
+        case 4: font = .system(size: size, weight: .bold, design: .rounded)
+        default: font = .system(size: size, weight: .bold, design: .serif)
         }
         let plain = Color(nsColor: Prompter.textColors[min(max(model.textColor, 0), 5)].1)
         let dim = plain.opacity(0.36)
@@ -734,8 +784,9 @@ struct NotchStage: View, Animatable {
             if model.wordTracking {
                 color = tk < model.currentToken ? dim : (tk == model.currentToken ? Self.accent : plain)
             }
+            if model.noteTokens.contains(tk) { color = plain.opacity(0.45) }
             var word = tok.text
-            if model.hidden(tk) && tk != model.currentToken {
+            if model.masked(tk) {
                 // keep the first letter and the punctuation; the rest becomes quiet dots of the same length
                 var masked = ""
                 var shownFirst = false

@@ -17,6 +17,8 @@ final class VoiceFollower {
     private var recognizer: SFSpeechRecognizer?
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
+    /// The language being listened for.
+    private(set) var locale: Locale?
     private var running = false
     private var tapInstalled = false
     private var smoothed: Float = 0
@@ -26,18 +28,23 @@ final class VoiceFollower {
     private var fileTimer: DispatchSourceTimer?
     private var audioSent: Double = 0          // seconds of audio handed to the recogniser so far
     private var taskAudioStart: Double = 0     // audio time at which the current recognition task began
+    /// Counts starts and stops, so a recognition task that was stopped cannot restart itself afterwards.
+    private var generation = 0
+    private var configObserver: NSObjectProtocol?
 
     func start(locale: Locale) {
         guard !running else { return }
         running = true
+        self.locale = locale
         onState?(.starting)
+        let gen = generation   // a quick off-and-on must not let this start's answers begin a second time
         AVCaptureDevice.requestAccess(for: .audio) { [weak self] ok in
             DispatchQueue.main.async {
-                guard let self, self.running else { return }
+                guard let self, self.running, gen == self.generation else { return }
                 guard ok else { self.fail("Microphone access is off. Turn it on in System Settings › Privacy & Security › Microphone."); return }
                 SFSpeechRecognizer.requestAuthorization { status in
                     DispatchQueue.main.async {
-                        guard self.running else { return }
+                        guard self.running, gen == self.generation else { return }
                         self.begin(locale: locale, speechAllowed: status == .authorized)
                     }
                 }
@@ -47,6 +54,7 @@ final class VoiceFollower {
 
     func stop() {
         running = false
+        generation += 1
         fileTimer?.cancel(); fileTimer = nil
         task?.cancel(); task = nil
         lock.lock(); request?.endAudio(); request = nil; lock.unlock()
@@ -69,7 +77,7 @@ final class VoiceFollower {
     private func begin(locale: Locale, speechAllowed: Bool) {
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else { fail("No microphone was found."); return }
+        guard format.sampleRate > 0, format.channelCount > 0 else { fail("No microphone was found. Connect one, or choose an input in System Settings › Sound."); return }
         if tapInstalled { input.removeTap(onBus: 0) }
         tapInstalled = true
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
@@ -77,6 +85,10 @@ final class VoiceFollower {
         }
         engine.prepare()
         do { try engine.start() } catch { fail("The microphone could not be started."); return }
+        if configObserver == nil {
+            configObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine,
+                                                                    queue: .main) { [weak self] _ in self?.microphoneChanged() }
+        }
 
         let rec = SFSpeechRecognizer(locale: locale)
         if speechAllowed, let rec, rec.isAvailable, rec.supportsOnDeviceRecognition {
@@ -86,6 +98,17 @@ final class VoiceFollower {
         } else {
             onState?(.pace)
         }
+    }
+
+    /// AirPods or a headset plugged in or out mid-talk: the audio engine stops by itself, and the old
+    /// tap no longer matches the microphone. Start over on the microphone there is now.
+    private func microphoneChanged() {
+        guard running, tapInstalled else { return }
+        let locale = recognizer?.locale ?? Locale.current
+        let following = recognizer != nil
+        stop()
+        running = true
+        begin(locale: locale, speechAllowed: following)
     }
 
     /// One block of sound: to the recogniser, and its loudness to the glow.
@@ -109,9 +132,9 @@ final class VoiceFollower {
         guard !running else { return }
         running = true
         onState?(.starting)
-        SFSpeechRecognizer.requestAuthorization { status in
+        SFSpeechRecognizer.requestAuthorization { [weak self] status in
             DispatchQueue.main.async {
-                guard self.running else { return }
+                guard let self, self.running else { return }
                 guard status == .authorized, let rec = SFSpeechRecognizer(locale: locale), rec.isAvailable,
                       rec.supportsOnDeviceRecognition, let file = try? AVAudioFile(forReading: url) else {
                     self.onState?(.pace); return
@@ -155,19 +178,20 @@ final class VoiceFollower {
         req.shouldReportPartialResults = true
         req.requiresOnDeviceRecognition = true
         lock.lock(); request = req; lock.unlock()
+        let gen = generation
         task = recognizer.recognitionTask(with: req) { [weak self] result, error in
             guard let self else { return }
             if let result {
                 let keys = ScriptParser.transcriptKeys(result.bestTranscription.formattedString)
                 let end = self.taskAudioStart + (result.bestTranscription.segments.last.map { $0.timestamp + $0.duration } ?? 0)
                 DispatchQueue.main.async {
-                    guard self.running else { return }
+                    guard self.running, gen == self.generation else { return }
                     self.onHeard?(keys)
                     self.onHeardAt?(keys, end)
                 }
             }
             if error != nil || result?.isFinal == true {
-                DispatchQueue.main.async { self.taskEnded(failed: error != nil) }
+                DispatchQueue.main.async { if gen == self.generation { self.taskEnded(failed: error != nil) } }
             }
         }
     }
@@ -185,6 +209,9 @@ final class VoiceFollower {
                 return
             }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.startTask() }
+        let gen = generation
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            if let self, gen == self.generation { self.startTask() }
+        }
     }
 }
