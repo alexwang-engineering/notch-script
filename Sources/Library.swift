@@ -104,7 +104,10 @@ final class ScriptLibrary: ObservableObject {
         guard !new.isEmpty, new != old, !folders.contains(new) else { return }
         flush()
         try? FileManager.default.moveItem(at: dir.appendingPathComponent(old, isDirectory: true), to: dir.appendingPathComponent(new, isDirectory: true))
-        if let sel = selected, sel.hasPrefix(old + "/") { selected = new + "/" + sel.dropFirst(old.count + 1) }
+        if let sel = selected, sel.hasPrefix(old + "/") {
+            selected = new + "/" + sel.dropFirst(old.count + 1)
+            UserDefaults.standard.set(selected, forKey: "selectedScript")
+        }
         reload()
     }
 
@@ -132,11 +135,28 @@ final class ScriptLibrary: ObservableObject {
                                         UTType(filenameExtension: "md") ?? .plainText,
                                         UTType(filenameExtension: "docx") ?? .data]
 
+    /// Markdown as it should be read aloud: no heading marks, rules, list markers,
+    /// emphasis stars or link targets. Rules become blank lines, so they still split sections.
+    static func plainMarkdown(_ md: String) -> String {
+        let rules: [(String, String)] = [
+            (#"(?m)^[ \t]*([-*_])([ \t]*\1){2,}[ \t]*$"#, ""),          // --- *** ___
+            (#"(?m)^[ \t]{0,3}#{1,6}[ \t]+(.*?)[ \t#]*$"#, "$1"),        // # Heading ##
+            (#"(?m)^([ \t]*)(?:[-*+]|\d{1,2}[.)])[ \t]+"#, "$1"),        // - item, 1. item (not "1999. That year…")
+            (#"(?m)^[ \t]*>[ \t]?"#, ""),                                  // > quote
+            (#"!?\[([^\]]*)\]\([^)]*\)"#, "$1"),                         // [text](url)
+            (#"(\*\*|__)(?=\S)(.+?)(?<=\S)\1"#, "$2"),                   // **bold**
+            (#"(?<![*\w])\*(?=\S)(.+?)(?<=\S)\*(?![*\w])"#, "$1"),        // *italic*
+            (#"`([^`]*)`"#, "$1"),                                          // `code`
+        ]
+        return rules.reduce(md) { $0.replacingOccurrences(of: $1.0, with: $1.1, options: .regularExpression) }
+    }
+
     /// Reads plain text, Markdown, RTF and Word files as plain text.
     static func readText(_ url: URL) -> String? {
         let ext = url.pathExtension.lowercased()
         if ["txt", "md", "markdown", "text"].contains(ext) || ext.isEmpty {
-            return (try? String(contentsOf: url, encoding: .utf8)) ?? (try? String(contentsOf: url, encoding: .isoLatin1))
+            let text = decode(url)
+            return ["md", "markdown"].contains(ext) ? text.map(plainMarkdown) : text
         }
         var opts: [NSAttributedString.DocumentReadingOptionKey: Any] = [:]
         switch ext {
@@ -146,7 +166,29 @@ final class ScriptLibrary: ObservableObject {
         case "rtfd": opts[.documentType] = NSAttributedString.DocumentType.rtfd
         default: break
         }
-        return (try? NSAttributedString(url: url, options: opts, documentAttributes: nil))?.string
+        guard let text = (try? NSAttributedString(url: url, options: opts, documentAttributes: nil))?.string else { return nil }
+        return paragraphsAsSections(text)
+    }
+
+    /// Word and RTF separate paragraphs with one line break, where a script separates
+    /// sections with a blank line: give every paragraph its own blank line.
+    static func paragraphsAsSections(_ text: String) -> String {
+        text.replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\n", with: "\n\n")
+            .replacingOccurrences(of: "\n{3,}", with: "\n\n", options: .regularExpression)
+    }
+
+    /// UTF-8, then UTF-16 or anything else with a byte-order mark, then GB18030
+    /// (Chinese text saved on Windows), and Latin-1 last, which never fails.
+    static func decode(_ url: URL) -> String? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        if let s = String(data: data, encoding: .utf8) { return s }
+        var used: String.Encoding = .utf8
+        if let s = try? String(contentsOf: url, usedEncoding: &used) { return s }
+        if let s = detectedText(data) { return s }
+        let gb = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)))
+        if let s = String(data: data, encoding: gb) { return s }
+        return String(data: data, encoding: .isoLatin1)
     }
 
     /// Adds each file as a new script; returns how many could be read.
