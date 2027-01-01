@@ -168,6 +168,15 @@ enum LogicCheck {
             return before / Double(m.scrollSeconds)
         }
         check(steps.allSatisfy { abs($0 - 1.15) < 0.02 } && prompter((0..<400).map { "word\($0)" }.joined(separator: " ")).paceLabel.hasSuffix(" words/min"), "Faster is the same step at every text size")
+        let field = NSTextView(frame: NSRect(x: 0, y: 0, width: 300, height: 200))
+        let holder = NSWindow(contentRect: field.frame, styleMask: [], backing: .buffered, defer: true)   // never shown; it holds the undo
+        holder.contentView = field
+        field.allowsUndo = true
+        field.string = "# Title\n\n**Hello** there"
+        EditorController.removeMarkdown(in: field)
+        let plain = field.string
+        field.undoManager?.undo()
+        check(plain == "Title\n\nHello there" && field.string == "# Title\n\n**Hello** there", "Markdown marks can be removed from a pasted script, and brought back")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")

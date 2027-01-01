@@ -678,6 +678,20 @@ final class EditorController: NSObject {
         }
     }
 
+    /// Script › Remove Markdown Marks: what an import does, for a text that was pasted in. Undo brings them back.
+    func removeMarkdown() {
+        let wasShowing = window?.isVisible == true
+        show()
+        DispatchQueue.main.asyncAfter(deadline: .now() + (wasShowing ? 0 : 0.05)) { [weak self] in
+            guard let tv = Self.textView(in: self?.window?.contentView) else { NSSound.beep(); return }
+            Self.removeMarkdown(in: tv)
+        }
+    }
+
+    static func removeMarkdown(in tv: NSTextView) {
+        tv.insertText(ScriptLibrary.plainMarkdown(tv.string), replacementRange: NSRange(location: 0, length: (tv.string as NSString).length))
+    }
+
     /// Edit › Find: the find bar over the script, for Find…, Find Next, Find Previous and Use Selection.
     func find(_ sender: NSMenuItem) {
         let wasShowing = window?.isVisible == true
@@ -975,6 +989,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         polish.keyEquivalentModifierMask = [.command, .shift]
         polish.target = self
 
+        scriptMenu.addItem(withTitle: "Remove Markdown Marks", action: #selector(markdownAction), keyEquivalent: "").target = self
+
         let prompter = submenu("Prompter")
         prompter.delegate = self
         prompterMenu = prompter
@@ -1068,6 +1084,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch item.action {
         case #selector(duplicateAction), #selector(trashAction): return library.selected != nil
         case #selector(exportAction): return !model.script.isEmpty
+        case #selector(markdownAction): return ScriptLibrary.plainMarkdown(model.script) != model.script
         case #selector(renameFolderAction), #selector(removeFolderAction): return !library.selectedFolder.isEmpty
         default: return true
         }
@@ -1079,6 +1096,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func dictateAction() { editor.dictate() }
     @objc private func polishAction() { editor.showPolish() }
+    @objc private func markdownAction() { editor.removeMarkdown() }
     @objc private func findAction(_ sender: NSMenuItem) { editor.find(sender) }
 
     /// The menu's key equivalent for a shortcut, so menus show what the person chose.
