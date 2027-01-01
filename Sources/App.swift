@@ -209,6 +209,12 @@ struct MainView: View {
                 }
             }
         }
+        .onDeleteCommand { library.pendingDelete = library.docs.first { $0.id == library.selected } }   // asks first
+        .overlay {
+            if !ui.query.trimmingCharacters(in: .whitespaces).isEmpty, !library.docs.contains(where: { $0.matches(ui.query) }) {
+                ContentUnavailableView.search(text: ui.query)
+            }
+        }
         .animation(Motion.ui(.smooth(duration: 0.3)), value: library.docs.map(\.id))
         .animation(Motion.ui(.smooth(duration: 0.3)), value: library.folders)
         .listStyle(.sidebar)
