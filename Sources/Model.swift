@@ -229,6 +229,14 @@ final class Prompter: ObservableObject {
     }
 
     /// The speed as a share of the usual 20 points a second: "Speed 115%".
+    /// The pace in words, which means the same at every text size: "150 words/min".
+    var paceLabel: String {
+        guard scrollSeconds > 0, spokenWords > 0 else { return Self.speedLabel(speed) }
+        return "\(Int((Double(spokenWords) / Double(maxScroll) * speed * 60).rounded())) words/min"
+    }
+    /// One step faster or slower: the same share of the pace at every text size.
+    func changeSpeed(faster: Bool) { speed = Self.onSlider(faster ? speed * 1.15 : speed / 1.15) }
+
     static func speedLabel(_ speed: Double) -> String { "Speed \(Int((speed / 20 * 100).rounded()))%" }
     /// Rough speaking time of the whole script, at a common presentation pace of 150 words a minute.
     /// how far through the script the reading line is, 0…1

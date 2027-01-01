@@ -160,6 +160,14 @@ enum LogicCheck {
         let waiting = midway.scrollY
         for i in 60..<120 { midway.tick(dt: 0.05, now: Double(i) * 0.05) }
         check(abs(midway.scrollY - waiting) < 1, "the script waits while captions are shown")
+        let steps = [24, 40].map { size -> Double in
+            let m = prompter((0..<400).map { "word\($0)" }.joined(separator: " "))
+            m.fontSize = size
+            let before = Double(m.scrollSeconds)
+            m.changeSpeed(faster: true)
+            return before / Double(m.scrollSeconds)
+        }
+        check(steps.allSatisfy { abs($0 - 1.15) < 0.02 } && prompter((0..<400).map { "word\($0)" }.joined(separator: " ")).paceLabel.hasSuffix(" words/min"), "Faster is the same step at every text size")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")

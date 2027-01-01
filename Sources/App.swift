@@ -1100,13 +1100,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func voiceAction() { model.voiceFollow.toggle() }
     @objc private func ghostAction() { model.ghost.toggle() }
     @objc private func borderAction() { model.border.toggle() }
-    @objc private func fasterAction() { changeSpeed(by: 3) }
-    @objc private func slowerAction() { changeSpeed(by: -3) }
+    @objc private func fasterAction() { changeSpeed(faster: true) }
+    @objc private func slowerAction() { changeSpeed(faster: false) }
 
     /// From a shortcut or the menu, while reading: the pill says what the speed now is.
-    private func changeSpeed(by step: Double) {
-        model.speed = min(max(model.speed + step, 3), 90)
-        if model.voiceFollow { model.showFlash("Follow My Voice is on") } else { model.showFlash(Prompter.speedLabel(model.speed)) }
+    private func changeSpeed(faster: Bool) {
+        model.changeSpeed(faster: faster)
+        model.showFlash(model.voiceFollow ? "Follow My Voice is on" : model.paceLabel)
     }
     @objc private func largerAction() { model.fontSize = min(model.fontSize + 2, 44) }
     @objc private func smallerAction() { model.fontSize = max(model.fontSize - 2, 12) }
