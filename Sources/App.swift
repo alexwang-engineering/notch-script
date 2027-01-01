@@ -1571,6 +1571,7 @@ enum SelfTest {
             try? data.write(to: tmp)
             r["importDocx"] = ScriptLibrary.readText(tmp)?.contains("imported Word file") == true
             try? FileManager.default.removeItem(at: tmp)
+            r["autosaveOnce"] = ScriptLibrary.checkAutosaveOnce()
         }
         // Word paragraphs (one line break apart) become sections
         r["wordParagraphSections"] = ScriptLibrary.paragraphsAsSections("Intro\nFirst para.\nSecond para.\n\nAfter empty.") == "Intro\n\nFirst para.\n\nSecond para.\n\nAfter empty."

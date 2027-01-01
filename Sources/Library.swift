@@ -326,7 +326,11 @@ final class ScriptLibrary: ObservableObject {
             if problem == nil, let i = self.docs.firstIndex(where: { $0.id == id }) { self.docs[i].modified = Date() }
         }
         saveWork = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: w)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            guard !w.isCancelled else { return }
+            w.perform()
+            w.cancel()   // it has run: a later flush() must not write this older text again
+        }
     }
 
     /// True when the open script's words exist only on screen, so it must stay open: switching would throw
