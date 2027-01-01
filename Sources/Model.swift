@@ -433,7 +433,7 @@ final class Prompter: ObservableObject {
 
     /// How many words further on a word stands after an edit: words added or removed above it move it.
     private static func shift(from old: [Token], to new: [Token], at index: Int) -> Int {
-        guard old.count != new.count else { return 0 }
+        guard index > 0, old.count != new.count else { return 0 }   // at the start it stays at the start
         let same = zip(old, new).prefix { $0.text == $1.text }.count
         return same > index ? 0 : new.count - old.count
     }

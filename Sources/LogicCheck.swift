@@ -97,6 +97,11 @@ enum LogicCheck {
         check(CaptionEngine.onDeviceRecognizer(for: Locale(identifier: "xx-XX")) == nil && CaptionEngine.notOnThisMac(Locale(identifier: "el-GR")).hasPrefix("Captions in Greek"),
               "captions are made on the Mac or not at all")
         check(Set(["srt", "vtt", "pptx", "html", "pdf", "docx"]).isSubset(of: ScriptLibrary.importTypes.flatMap { $0.tags[.filenameExtension] ?? [] }), "the Import window takes what a drop takes")
+        let pasted = prompter("")
+        pasted.script = (0..<200).map { "word\($0)" }.joined(separator: " ")
+        let top = pasted.scrollY == 0 && pasted.currentToken == 0
+        pasted.script = "Typed in front. " + pasted.script
+        check(top && pasted.scrollY == 0 && pasted.currentToken == 0, "a script at its start stays there when words are added")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")
