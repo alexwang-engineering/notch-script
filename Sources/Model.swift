@@ -193,6 +193,8 @@ final class Prompter: ObservableObject {
     @Published private(set) var lines: [ScriptLine] = []
     private(set) var units: [MatchUnit] = []
     private(set) var lineOfToken: [Int] = []
+    /// A word wider than the prompter is drawn smaller, by this much, instead of running out of it.
+    private(set) var shrink: [Int: CGFloat] = [:]
 
     // live state
     /// Values that change on every frame live in `live`, so only the few views that draw them redraw each
@@ -428,6 +430,7 @@ final class Prompter: ObservableObject {
         var start = 0
         var width: CGFloat = 0
         var widths: [String: CGFloat] = [:]
+        shrink = [:]
         for (i, t) in tokens.enumerated() {
             let w: CGFloat   // a word is measured once per build: a long script repeats most of its words
             if let known = widths[t.text] { w = known } else { w = (t.text as NSString).size(withAttributes: attrs).width; widths[t.text] = w }
@@ -441,6 +444,7 @@ final class Prompter: ObservableObject {
                     start = i; width = 0
                 }
             }
+            if w > textWidth { shrink[i] = textWidth / w }
             map[i] = out.count
             width += Self.widthBeforeNext(t, measured: w, attrs: attrs) + (t.spaceAfter ? spaceW : 0)
         }

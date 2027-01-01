@@ -735,13 +735,14 @@ struct NotchStage: View, Animatable {
 
     static func lineText(_ model: Prompter, _ i: Int) -> Text {
         let line = model.lines[i]
+        let size = model.fontSize * (line.tokens.first.flatMap { model.shrink[$0] } ?? 1)   // such a word has its line to itself
         let font: Font
         switch model.fontStyle {
-        case 2: font = .system(size: model.fontSize, weight: .medium, design: .monospaced)
-        case 1: font = .system(size: model.fontSize, weight: .semibold)
-        case 3: font = .system(size: model.fontSize, weight: .bold, design: .serif).italic()
-        case 4: font = .system(size: model.fontSize, weight: .bold, design: .rounded)
-        default: font = .system(size: model.fontSize, weight: .bold, design: .serif)
+        case 2: font = .system(size: size, weight: .medium, design: .monospaced)
+        case 1: font = .system(size: size, weight: .semibold)
+        case 3: font = .system(size: size, weight: .bold, design: .serif).italic()
+        case 4: font = .system(size: size, weight: .bold, design: .rounded)
+        default: font = .system(size: size, weight: .bold, design: .serif)
         }
         let plain = Color(nsColor: Prompter.textColors[min(max(model.textColor, 0), 5)].1)
         let dim = plain.opacity(0.36)

@@ -37,6 +37,9 @@ enum LogicCheck {
         finished.scrollY = finished.maxScroll
         finished.beginShowing()
         check(finished.scrollY == 0, "a script read to the end starts at the top when it is shown again")
+        let german = prompter("Die Kraftfahrzeughaftpflichtversicherungsgesellschaften zahlen")
+        let longWord = (german.tokens[1].text as NSString).size(withAttributes: [.font: german.nsFont]).width
+        check(longWord > german.textWidth && longWord * (german.shrink[1] ?? 1) <= german.textWidth + 0.5 && german.lineOfToken == [0, 1, 2], "a word wider than the prompter is drawn smaller")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")
