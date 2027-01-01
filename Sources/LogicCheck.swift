@@ -231,6 +231,9 @@ enum LogicCheck {
         let goal = gliding.lines[25].tokens.lowerBound
         gliding.fontSize = 44
         check(gliding.lines[Int(gliding.scrollDestination / gliding.lineHeight)].tokens.contains(goal), "a page or section jump still arrives when the text size changes on the way")
+        let emptiesBefore = shelf.docs.filter(\.text.isEmpty).count
+        shelf.newScript(); shelf.newScript(); shelf.newScript()
+        check(shelf.docs.filter { $0.text.isEmpty && $0.id == shelf.selected }.count == 1 && shelf.docs.filter(\.text.isEmpty).count <= emptiesBefore + 1, "New Script does not pile up empty scripts")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")

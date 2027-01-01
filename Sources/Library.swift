@@ -419,6 +419,7 @@ final class ScriptLibrary: ObservableObject {
     func newScript(in folder: String = "") {
         flush()
         guard !keepsUnsaved() else { return }
+        if let selected, model.script.isEmpty { move(selected, to: folder); return }   // the open one is still new
         select(create(in: folder))
     }
 
