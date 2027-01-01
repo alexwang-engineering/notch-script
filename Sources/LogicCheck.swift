@@ -211,6 +211,8 @@ enum LogicCheck {
               && ScriptLibrary.skippedMessage([tmp.appendingPathComponent("a.pptx")])?.detail == "No speaker notes were found in it.", "an import says why a scanned PDF or a deck without notes was left out")
         check(ScriptLibrary.paragraphsAsSections("Things\n\t•\tTime\n\t2.\tMoney\n\tIndented\t5") == "Things\n\nTime\n\nMoney\n\n\tIndented\t5", "list marks in a Word file are not read aloud")
         check(ScriptLibrary.paragraphsAsSections("One\n\u{FFFC}\nTwo") == "One\n\nTwo", "a picture in a document leaves no mark in the script")
+        check(ScriptLibrary.unwrapped("Good evening and thank you for the presen-\ntation which was given by a very well-\nknown speaker from a far place")
+              == "Good evening and thank you for the presentation which was given by a very well-known speaker from a far place", "a word divided at the end of a PDF's line is one word")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")
