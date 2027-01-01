@@ -1,3 +1,4 @@
+import PDFKit
 import UniformTypeIdentifiers
 import AppKit
 
@@ -194,6 +195,54 @@ enum LogicCheck {
         let held = pointed.heldByPointer
         pointed.voiceState = .following
         check(!free && held && !pointed.heldByPointer, "the prompter says Paused when the pointer holds it")
+        let halfRead = shelf.create(text: (0..<300).map { "word\($0)" }.joined(separator: " "))
+        shelf.select(halfRead)
+        reader.scrollY = reader.lineHeight * 7
+        NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
+        let nextDay = prompter("")
+        let reopened = ScriptLibrary(model: nextDay, directory: shelf.folderForTest)
+        reopened.select(halfRead)
+        check(nextDay.scrollY == nextDay.lineHeight * 7, "the reading place is kept after quitting")
+        let scan = tmp.appendingPathComponent("scan.pdf")
+        let blank = PDFDocument()
+        blank.insert(PDFPage(), at: 0)
+        blank.write(to: scan)
+        check(ScriptLibrary.skippedMessage([scan])?.detail == "Its pages are pictures, without text."
+              && ScriptLibrary.skippedMessage([tmp.appendingPathComponent("a.pptx")])?.detail == "No speaker notes were found in it.", "an import says why a scanned PDF or a deck without notes was left out")
+        check(ScriptLibrary.paragraphsAsSections("Things\n\t•\tTime\n\t2.\tMoney\n\tIndented\t5") == "Things\n\nTime\n\nMoney\n\n\tIndented\t5", "list marks in a Word file are not read aloud")
+        check(ScriptLibrary.paragraphsAsSections("One\n\u{FFFC}\nTwo") == "One\n\nTwo", "a picture in a document leaves no mark in the script")
+        check(ScriptLibrary.unwrapped("Good evening and thank you for the presen-\ntation which was given by a very well-\nknown speaker from a far place")
+              == "Good evening and thank you for the presentation which was given by a very well-known speaker from a far place", "a word divided at the end of a PDF's line is one word")
+        let dragged = prompter((0..<400).map { "word\($0)" }.joined(separator: " "))
+        dragged.scrollY = dragged.lineHeight * 30
+        let wordRead = dragged.lines[30].tokens.lowerBound
+        for _ in 0..<10 { for width in [460, 500, 530, 446] as [Double] { dragged.widthPt = width } }
+        check(dragged.lines[dragged.centreLine].tokens.contains(wordRead), "the place stays while the width is dragged")
+        let typedIn = prompter((0..<400).map { "word\($0)" }.joined(separator: " ") + "\n\nThe end")
+        let places = [5.4, CGFloat(typedIn.lines.count) - 2].map { line -> Bool in
+            typedIn.scrollY = typedIn.lineHeight * line
+            let y = typedIn.scrollY
+            typedIn.script += " more"
+            return abs(typedIn.scrollY - y) < 0.5
+        }
+        check(places == [true, true], "typing elsewhere in the script does not nudge the text being read")
+        let gliding = prompter((0..<400).map { "word\($0)" }.joined(separator: " "))
+        gliding.glide(by: gliding.lineHeight * 25)
+        let goal = gliding.lines[25].tokens.lowerBound
+        gliding.fontSize = 44
+        check(gliding.lines[Int(gliding.scrollDestination / gliding.lineHeight)].tokens.contains(goal), "a page or section jump still arrives when the text size changes on the way")
+        let emptiesBefore = shelf.docs.filter(\.text.isEmpty).count
+        shelf.newScript(); shelf.newScript(); shelf.newScript()
+        check(shelf.docs.filter { $0.text.isEmpty && $0.id == shelf.selected }.count == 1 && shelf.docs.filter(\.text.isEmpty).count <= emptiesBefore + 1, "New Script does not pile up empty scripts")
+        for text in ["Ann", "Ben", "Cid"] { _ = shelf.create(text: text); Thread.sleep(forTimeInterval: 0.02) }
+        shelf.reload()
+        let listed = shelf.docs.filter { $0.folder.isEmpty }
+        let trashBefore = shelf.trash
+        shelf.trash = { try FileManager.default.removeItem(at: $0) }
+        shelf.select(listed[1].id)
+        shelf.delete(listed[1].id)
+        shelf.trash = trashBefore
+        check(shelf.selected == listed[2].id, "after a script is deleted the next one in the list opens")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")

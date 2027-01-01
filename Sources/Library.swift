@@ -37,7 +37,7 @@ final class ScriptLibrary: ObservableObject {
     private var bag = Set<AnyCancellable>()
     private var saveWork: DispatchWorkItem?
     private var loading = false
-    /// How far each script was read, for when you come back to it before quitting.
+    /// How far each script was read, for when you come back to it, also after quitting.
     private var places: [String: (token: Int, elapsed: Double)] = [:]
 
     init(model: Prompter, directory: URL? = nil) {
@@ -46,6 +46,7 @@ final class ScriptLibrary: ObservableObject {
             .appendingPathComponent("NotchScript/Scripts", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         reload()
+        loadPlaces()
         if docs.isEmpty {
             // first run with the library: keep whatever was in the single script from before
             let id = create(text: model.script)
@@ -60,6 +61,22 @@ final class ScriptLibrary: ObservableObject {
             .sink { [weak self] _ in self?.reloadFromOutside() }.store(in: &bag)
         NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)
             .sink { [weak self] _ in self?.noteTextOnDisk() }.store(in: &bag)
+        NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
+            .sink { [weak self] _ in self?.savePlaces() }.store(in: &bag)
+    }
+
+    private var placesFile: URL { dir.appendingPathComponent(".places.json") }
+
+    private func loadPlaces() {
+        guard let data = try? Data(contentsOf: placesFile), let saved = try? JSONDecoder().decode([String: [Double]].self, from: data) else { return }
+        for (id, p) in saved where p.count == 2 && p[0] >= 0 && p[0] < 1e9 && p[1] >= 0 && p[1] < 1e9 && docs.contains(where: { $0.id == id }) { places[id] = (Int(p[0]), p[1]) }
+    }
+
+    /// Lost places are only a nuisance, so a disk that refuses them is not reported.
+    private func savePlaces() {
+        if let selected { places[selected] = model.place }
+        let known = places.filter { place in docs.contains { $0.id == place.key } }.mapValues { [Double($0.token), $0.elapsed] }
+        try? JSONEncoder().encode(known).write(to: placesFile, options: .atomic)
     }
 
     /// The open script as it was on disk when you left NotchScript.
@@ -67,6 +84,7 @@ final class ScriptLibrary: ObservableObject {
 
     private func noteTextOnDisk() {
         flush()
+        savePlaces()
         textOnLeaving = selected.flatMap { try? String(contentsOf: url($0), encoding: .utf8) }
     }
 
@@ -93,6 +111,7 @@ final class ScriptLibrary: ObservableObject {
         if let first = docs.first { select(first.id) } else { select(create()) }
     }
 
+    var folderForTest: URL { dir }
     private func url(_ id: String) -> URL { dir.appendingPathComponent(id + ".txt") }
 
     /// Shows a script's text file in the Finder, saved first; with no script, the scripts folder itself.
@@ -306,6 +325,9 @@ final class ScriptLibrary: ObservableObject {
     /// sections with a blank line: give every paragraph its own blank line.
     static func paragraphsAsSections(_ text: String) -> String {
         text.replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\u{FFFC}", with: "")   // where a picture stood
+            // a list item comes as "\t•\tTime" or "\t1.\tTime"; only the words are read
+            .replacingOccurrences(of: #"(?m)^[ ]*\t+(?:[•◦▪■○●‣⁃·\-–—*]|\d{1,3}[.)]?|[A-Za-z][.)])\t"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: "\n", with: "\n\n")
             .replacingOccurrences(of: "\n{3,}", with: "\n\n", options: .regularExpression)
     }
@@ -397,6 +419,7 @@ final class ScriptLibrary: ObservableObject {
     func newScript(in folder: String = "") {
         flush()
         guard !keepsUnsaved() else { return }
+        if let selected, model.script.isEmpty { move(selected, to: folder); return }   // the open one is still new
         select(create(in: folder))
     }
 
@@ -472,10 +495,14 @@ final class ScriptLibrary: ObservableObject {
             guard trashNamed(file) else { return }
         }
         if id == selected { saveWork?.cancel() }
+        // the one that takes its place in the list opens, or the one above it
+        let list = docs.filter { [folder = docs.first { $0.id == id }?.folder] in $0.folder == folder }.map(\.id)
+        let i = list.firstIndex(of: id)
+        let near = i.flatMap { $0 + 1 < list.count ? list[$0 + 1] : $0 > 0 ? list[$0 - 1] : nil }
         reload()
         if id == selected {
             selected = nil
-            if docs.isEmpty { select(create()) } else { select(docs[0].id) }
+            if docs.isEmpty { select(create()) } else { select(docs.first { $0.id == near }?.id ?? docs[0].id) }
         }
     }
 

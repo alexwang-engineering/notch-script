@@ -1,4 +1,5 @@
 import AppKit
+import NaturalLanguage
 import PDFKit
 
 extension ScriptLibrary {
@@ -35,19 +36,32 @@ extension ScriptLibrary {
         let widths = lines.filter { !$0.isEmpty }.map(width).sorted()
         guard !widths.isEmpty else { return text }
         let full = widths[(widths.count - 1) * 9 / 10]
+        let language = NLLanguageRecognizer.dominantLanguage(for: text)?.rawValue   // else any language's word would do
         var paragraphs: [String] = [], current = ""
         for line in lines {
             if line.isEmpty {
                 if !current.isEmpty { paragraphs.append(current); current = "" }
                 continue
             }
-            if let last = current.last, let first = line.first {
+            if let whole = withoutHyphen(current, line, language) {
+                current = whole
+            } else if let last = current.last, let first = line.first {
                 current += (isWide(last) || isWide(first) ? "" : " ") + line
             } else { current = line }
             if width(line) * 4 < full * 3 { paragraphs.append(current); current = "" }
         }
         if !current.isEmpty { paragraphs.append(current) }
         return paragraphs.joined(separator: "\n\n")
+    }
+
+    /// "presen-" and "tation …" as "presentation …"; "well-" and "known …" keep their hyphen. nil when no word is divided.
+    private static func withoutHyphen(_ text: String, _ next: String, _ language: String?) -> String? {
+        guard let mark = text.last, mark == "-" || mark == "\u{2010}" || mark == "\u{AD}", next.first?.isLowercase == true else { return nil }
+        let front = text.dropLast()
+        let head = String(front.reversed().prefix(while: \.isLetter).reversed()), tail = String(next.prefix(while: \.isLetter))
+        guard !head.isEmpty else { return nil }
+        let known = mark == "\u{AD}" || NSSpellChecker.shared.checkSpelling(of: head + tail, startingAt: 0, language: language, wrap: false, inSpellDocumentWithTag: 0, wordCount: nil).location == NSNotFound
+        return (known ? String(front) : text) + next
     }
 
     private static func isWide(_ c: Character) -> Bool {
