@@ -40,6 +40,8 @@ enum LogicCheck {
         let german = prompter("Die Kraftfahrzeughaftpflichtversicherungsgesellschaften zahlen")
         let longWord = (german.tokens[1].text as NSString).size(withAttributes: [.font: german.nsFont]).width
         check(longWord > german.textWidth && longWord * (german.shrink[1] ?? 1) <= german.textWidth + 0.5 && german.lineOfToken == [0, 1, 2], "a word wider than the prompter is drawn smaller")
+        check(ScriptLibrary.plainMarkdown("---\ntitle: Talk\ntags: [a]\n---\nHello _really_ ~~old~~ snake_case_name<!-- note\nmore -->\n- [ ] one\n- [x] two\n\n---\n\nThe end")
+              == "Hello really old snake_case_name\none\ntwo\n\n\n\nThe end", "Markdown marks are not read aloud")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")

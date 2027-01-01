@@ -221,6 +221,9 @@ final class ScriptLibrary: ObservableObject {
     /// emphasis stars or link targets. Rules become blank lines, so they still split sections.
     static func plainMarkdown(_ md: String) -> String {
         let rules: [(String, String)] = [
+            (#"\A---[ \t]*\n(?:[\w-]+:.*\n|[ \t]+.*\n)+---[ \t]*(?:\n|\z)"#, ""),   // title: … at the top of a notes file
+            (#"(?s)<!--.*?-->"#, ""),                                       // <!-- comment -->
+            (#"(?m)^([ \t]*(?:[-*+][ \t]+)?)\[[ xX]\][ \t]+"#, "$1"),       // - [ ] task
             (#"(?m)^[ \t]*([-*_])([ \t]*\1){2,}[ \t]*$"#, ""),          // --- *** ___
             (#"(?m)^[ \t]{0,3}#{1,6}[ \t]+(.*?)[ \t#]*$"#, "$1"),        // # Heading ##
             (#"(?m)^([ \t]*)(?:[-*+]|\d{1,2}[.)])[ \t]+"#, "$1"),        // - item, 1. item (not "1999. That year…")
@@ -228,6 +231,8 @@ final class ScriptLibrary: ObservableObject {
             (#"!?\[([^\]]*)\]\([^)]*\)"#, "$1"),                         // [text](url)
             (#"(\*\*|__)(?=\S)(.+?)(?<=\S)\1"#, "$2"),                   // **bold**
             (#"(?<![*\w])\*(?=\S)(.+?)(?<=\S)\*(?![*\w])"#, "$1"),        // *italic*
+            (#"(?<![_\p{L}\p{N}])_(?=\S)([^_\n]+?)(?<=\S)_(?![_\p{L}\p{N}])"#, "$1"),   // _italic_, not snake_case
+            (#"~~(?=\S)(.+?)(?<=\S)~~"#, "$1"),                            // ~~struck~~
             (#"`([^`]*)`"#, "$1"),                                          // `code`
         ]
         return rules.reduce(md) { $0.replacingOccurrences(of: $1.0, with: $1.1, options: .regularExpression) }
