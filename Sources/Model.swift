@@ -209,7 +209,7 @@ final class Prompter: ObservableObject {
     @Published var hovering = false
     var level: CGFloat = 0 { didSet { if live.level != level { live.level = level } } }   // eased every frame from rawLevel
     var rawLevel: CGFloat = 0
-    @Published var voiceState: VoiceState = .off { didSet { noteVoiceProblem() } }
+    @Published var voiceState: VoiceState = .off { didSet { noteVoiceProblem(); if voiceState == .following, oldValue != .following { listenFromHere() } } }
     var phase: Double = 0 { didSet { live.phase = phase } }
     var elapsed: Double = 0                       // seconds the prompter has been open
     @Published var elapsedSeconds = 0
@@ -628,6 +628,14 @@ final class Prompter: ObservableObject {
                 unitPos = units.firstIndex { $0.token >= currentToken } ?? units.count
             }
         }
+    }
+
+    /// Scrolling at a speed does not keep track of the word: when the words begin to be followed, that is
+    /// from the line being read, not from the last word heard (or the first one).
+    private func listenFromHere() {
+        guard centreLine < lines.count, currentToken >= lineOfToken.count || abs(lineOfToken[currentToken] - centreLine) > 1 else { return }
+        currentToken = min(lines[centreLine].tokens.lowerBound, max(tokens.count - 1, 0))
+        unitPos = units.firstIndex { $0.token >= currentToken } ?? units.count
     }
 
     func nudge(by points: CGFloat) {

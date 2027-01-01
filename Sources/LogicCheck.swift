@@ -150,6 +150,12 @@ enum LogicCheck {
         let hiddenSleeps = !onScreen.keepsScreenOn(now: moment)
         onScreen.shown = true; onScreen.markActivity()
         check(hiddenSleeps && onScreen.keepsScreenOn(now: moment + 300) && !onScreen.keepsScreenOn(now: moment + 700), "the screen stays on while the prompter is read")
+        let midway = prompter((0..<400).map { "word\($0)" }.joined(separator: " "))
+        midway.shown = true
+        midway.scrollY = midway.lineHeight * 20
+        midway.voiceState = .following
+        for i in 0..<60 { midway.tick(dt: 0.05, now: Double(i) * 0.05) }
+        check(midway.centreLine >= 19 && midway.centreLine <= 21, "Follow My Voice turned on half-way goes on from there")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")
