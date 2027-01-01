@@ -226,6 +226,11 @@ enum LogicCheck {
             return abs(typedIn.scrollY - y) < 0.5
         }
         check(places == [true, true], "typing elsewhere in the script does not nudge the text being read")
+        let gliding = prompter((0..<400).map { "word\($0)" }.joined(separator: " "))
+        gliding.glide(by: gliding.lineHeight * 25)
+        let goal = gliding.lines[25].tokens.lowerBound
+        gliding.fontSize = 44
+        check(gliding.lines[Int(gliding.scrollDestination / gliding.lineHeight)].tokens.contains(goal), "a page or section jump still arrives when the text size changes on the way")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")

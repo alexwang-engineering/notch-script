@@ -471,6 +471,8 @@ final class Prompter: ObservableObject {
         let oldToken = held.flatMap { $0.scrollY == scrollY && $0.token < tokens.count ? $0.token : nil } ?? (oldLine < lines.count ? lines[oldLine].tokens.lowerBound : 0)
         // how far between two lines the text stood; on a blank line that is before the next word's line
         let between = scrollY / max(builtLineHeight, 1) - CGFloat(oldLine) - (oldLine < lines.count && lines[oldLine].tokens.isEmpty ? 1 : 0)
+        let glideLine = glideTarget.map { Int(($0 / max(builtLineHeight, 1)).rounded()) }
+        let glideToken = glideLine.flatMap { $0 < lines.count ? lines[$0].tokens.lowerBound : nil }
         scriptIsRTL = ScriptParser.isRightToLeft(script)
         let before = tokens
         tokens = ScriptParser.tokens(script)
@@ -528,6 +530,10 @@ final class Prompter: ObservableObject {
             let tok = min(max(oldToken + moved, 0), tokens.count - 1)
             scrollY = min(max((CGFloat(lineOfToken[tok]) + between) * lineHeight, 0), maxScroll)
             held = (scrollY, tok)
+            if let glideToken {   // a glide under way still ends at its words
+                let goal = min(max(glideToken + Self.shift(from: before, to: tokens, at: glideToken), 0), tokens.count - 1)
+                glideTarget = CGFloat(lineOfToken[goal]) * lineHeight
+            }
             currentToken = min(max(currentToken + movedWord, 0), tokens.count - 1)
             unitPos = units.firstIndex { $0.token >= currentToken } ?? 0
         }
