@@ -187,6 +187,13 @@ enum LogicCheck {
         let second = parts.flash
         parts.jumpSection(1)
         check(second == "Section 2 of 3" && parts.flash == "Section 3 of 3", "a jump says which section it went to")
+        let pointed = prompter((0..<400).map { "word\($0)" }.joined(separator: " "))
+        pointed.shown = true
+        let free = pointed.heldByPointer
+        pointed.hovering = true
+        let held = pointed.heldByPointer
+        pointed.voiceState = .following
+        check(!free && held && !pointed.heldByPointer, "the prompter says Paused when the pointer holds it")
         // next check
 
         print(failed == 0 ? "All \(passed) checks passed." : "\(failed) of \(failed + passed) checks failed.")

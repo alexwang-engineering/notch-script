@@ -245,6 +245,8 @@ final class Prompter: ObservableObject {
     /// Only while the script scrolls on its own: Follow My Voice off, or on but starting or refused
     /// (then it scrolls at the set speed). Following the words or the speaking pace needs no count-in.
     var countingIn: Bool { voiceState != .following && voiceState != .pace && startDelay > 0 && scrollY == 0 && glideTarget == nil && elapsed < startDelay }
+    /// The pointer over the prompter holds the script still, as Pause does.
+    var heldByPointer: Bool { shown && hovering && !captions && voiceState.scrollsSteadily && !countingIn && scrollY < maxScroll }
     /// The words to say: without the [notes] and lines of nothing but marks.
     private(set) var spokenWords = 0
     var estimatedSeconds: Int { Int((Double(spokenWords) / 150 * 60).rounded()) }
